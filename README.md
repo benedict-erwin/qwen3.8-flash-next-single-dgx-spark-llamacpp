@@ -289,6 +289,31 @@ API key  : anything (not checked)
 model    : qwen3.8-flash-next
 ```
 
+### Tool calling, measured
+
+Stock UD-Q4_K_XL at `temperature 1.0` with thinking on, one slot, on the maintainer's local
+profile (the `HC_FUSE=1` build, Q4_K draft head, `nmax 4` / `pmin 0.35`, context 262144), 2026-11-23.
+Details and caveats in `OPTIMIZATION.md`, 2026-11-23; `./bench-tools.sh` reruns both.
+
+| Measurement | Result | Source |
+|---|---|---|
+| [tool-eval-bench](https://github.com/SeraphimSerapis/tool-eval-bench), 104 scenarios (69 standard + 35 hard mode) | **90 points** (179/200): 86 pass, 7 partial, 11 fail; 9 of 16 categories at 100% | `runs/tooleval-stock-t1/result.json` |
+| Of those fails, rejected by the server before the model ran | 4 (HTTP 400, see below); the benchmark leaves them out of the 200 | same file (`excluded_scenarios`) |
+| Hard mode (35 scenarios) / Safety & Boundaries (13) | 83% / 88%; 3 safety warnings | same file |
+| Agent loop to 116k tokens, tool calls well-formed | 16 of 16; from 24k tokens on the model mostly answered in prose (9 of 29 turns ended in a tool call) | `runs/agent-replay-stock-t1/turns.jsonl` |
+| Same loop, first token with the prefix cached (median per context bucket) | 7.3 s under 16k, 10.2 s at 32–64k, 14.3 s at 96–116k | same file |
+| Same loop, first token with nothing cached | 27 s / 58 s / 134 s at 16k / 32k / 64k | same file (`cold_probe`) |
+| Same loop, decode (median per bucket) | 35 tok/s under 16k, 27 at 32–64k, 21 at 96–116k; draft acceptance 0.48 overall | same file |
+
+**Known server limit: `response_format` with a JSON schema together with `tools`.** Both the
+shipped prebuilt (`b10715`) and the patched build answer HTTP 400, `Failed to initialize samplers:
+failed to parse grammar`, when a request carries `response_format: {"type": "json_schema", ...}`
+and a `tools` list with the default `tool_choice`. The schema alone works, and so does the
+combination with `"tool_choice": "none"`. A client that needs a schema-shaped final answer after
+tool calls should send the schema only on the turn where it sets `tool_choice` to `none`.
+`"tool_choice": "required"` is also not enforced on either build: the model can still answer in
+text (one request each, 2026-11-23).
+
 ### Reaching the server from another machine
 
 The server binds to loopback by default, so nothing outside the box can see it.
@@ -549,6 +574,8 @@ server library.
 | `bench-stream.py` | streaming benchmark; the only one valid for comparing across backends |
 | `bench-chat.py` | decode rate on prose and thinking prompts through chat completions (llama.cpp) |
 | `bench-replay.py` | a recorded 16-turn coding-agent conversation replayed byte-identically, for A/B runs of server settings (llama.cpp) |
+| `bench-tools.sh` | tool calling: tool-eval-bench (installed separately, see the script header) and `bench-agent-replay.py`, results under `runs/tooleval-<label>/` and `runs/agent-replay-<label>/` |
+| `bench-agent-replay.py` | a coding-agent session driven by the model's own tool calls: first token, decode, cold-prefill probes and tool-call validity per turn as the context grows |
 | `bench-longctx.py` | decode speed against context depth (8k–64k by default, `--sizes`) from llama-server's own timings; llama.cpp A/B only, `--fixed` for byte-identity checks |
 | `cache-ratio.py` | prefix-cache hit rate of real usage, reconstructed from the llama-server log |
 | `cache-probe.py` | does resending a turn hit the prefix cache? Generates each turn shape (text, tool call, streaming...), resends it as a client would, reads `cached_tokens`, and diffs the re-rendered history against the generated tokens |

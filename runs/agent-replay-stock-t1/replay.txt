@@ -1,0 +1,42 @@
+[replay] label=agent-replay-stock-t1 concurrency=1 target=120000 grow=4000 temperature=1.0 max_tokens=1536 seed=77738705092348
+[s0 t0] prompt=2285 new=2285 out=491 (reason None) ttft=3.884s decode=31.03 turn=19.677s finish=tool_calls calls=['bash', 'grep']
+[s0 t1] prompt=8075 new=5790 out=152 (reason None) ttft=10.668s decode=47.33 turn=13.859s finish=tool_calls calls=['list_dir', 'bash']
+[s0 t2] prompt=12043 new=3968 out=174 (reason None) ttft=7.298s decode=35.2 turn=12.32s finish=tool_calls calls=['bash', 'bash']
+[s0 t3] prompt=16002 new=3959 out=444 (reason None) ttft=7.01s decode=32.29 turn=20.837s finish=tool_calls calls=['bash', 'bash', 'read_file']
+[s0 cold@16000] {'label': 'agent-replay-stock-t1', 'session': 0, 'turn': 3, 'cold_probe': 16000, 'concurrency': 1, 'prompt_tokens': 16001, 'ttft_s': 27.279, 'warm_ttft_s': 7.01}
+[s0 t4] prompt=19992 new=3990 out=124 (reason None) ttft=8.492s decode=37.12 turn=11.806s finish=tool_calls calls=['git_log']
+[s0 t5] prompt=23875 new=3883 out=1392 (reason None) ttft=7.381s decode=30.34 turn=53.323s finish=stop calls=[]
+[s0 t6] prompt=28817 new=4942 out=862 (reason None) ttft=9.446s decode=27.96 turn=40.24s finish=tool_calls calls=['bash', 'git_diff']
+[s0 t7] prompt=32066 new=3249 out=1536 (reason None) ttft=7.328s decode=29.38 turn=59.575s finish=length calls=[]
+[s0 cold@32000] {'label': 'agent-replay-stock-t1', 'session': 0, 'turn': 7, 'cold_probe': 32000, 'concurrency': 1, 'prompt_tokens': 32068, 'ttft_s': 57.742, 'warm_ttft_s': 7.328}
+[s0 t8] prompt=36727 new=4661 out=605 (reason None) ttft=10.262s decode=30.33 turn=30.293s finish=tool_calls calls=['bash', 'read_file']
+[s0 t9] prompt=40252 new=3525 out=1387 (reason None) ttft=7.641s decode=28.75 turn=55.847s finish=stop calls=[]
+[s0 t10] prompt=44773 new=4521 out=1536 (reason None) ttft=10.924s decode=28.86 turn=64.121s finish=length calls=[]
+[s0 t11] prompt=48239 new=3466 out=861 (reason None) ttft=8.23s decode=25.35 turn=42.159s finish=stop calls=[]
+[s0 t12] prompt=52650 new=4411 out=1388 (reason None) ttft=10.693s decode=26.06 turn=64.04s finish=tool_calls calls=['ask_user']
+[s0 t13] prompt=56729 new=4079 out=857 (reason None) ttft=10.079s decode=25.76 turn=43.31s finish=stop calls=[]
+[s0 t14] prompt=60749 new=4020 out=558 (reason None) ttft=10.904s decode=25.77 turn=32.628s finish=stop calls=[]
+[s0 t15] prompt=64604 new=3855 out=541 (reason None) ttft=10.72s decode=25.52 turn=31.882s finish=stop calls=[]
+[s0 cold@64000] {'label': 'agent-replay-stock-t1', 'session': 0, 'turn': 15, 'cold_probe': 64000, 'concurrency': 1, 'prompt_tokens': 64600, 'ttft_s': 134.144, 'warm_ttft_s': 10.72}
+[s0 t16] prompt=68448 new=3844 out=437 (reason None) ttft=14.695s decode=22.86 turn=33.772s finish=stop calls=[]
+[s0 t17] prompt=72430 new=3982 out=345 (reason None) ttft=11.495s decode=23.96 turn=25.852s finish=stop calls=[]
+[s0 t18] prompt=76335 new=3905 out=394 (reason None) ttft=11.683s decode=21.13 turn=30.283s finish=stop calls=[]
+[s0 t19] prompt=80218 new=3883 out=366 (reason None) ttft=11.924s decode=23.5 turn=27.578s finish=stop calls=[]
+[s0 t20] prompt=84255 new=4037 out=217 (reason None) ttft=12.786s decode=25.7 turn=21.302s finish=stop calls=[]
+[s0 t21] prompt=88242 new=3987 out=1038 (reason None) ttft=13.095s decode=20.36 turn=64.145s finish=stop calls=[]
+[s0 t22] prompt=92541 new=4299 out=344 (reason None) ttft=13.847s decode=19.62 turn=31.333s finish=tool_calls calls=['bash']
+[s0 t23] prompt=96165 new=3624 out=392 (reason None) ttft=12.038s decode=21.1 turn=30.7s finish=stop calls=[]
+[s0 t24] prompt=100363 new=4198 out=870 (reason None) ttft=14.133s decode=20.73 turn=56.049s finish=stop calls=[]
+[s0 t25] prompt=104567 new=4204 out=304 (reason None) ttft=14.542s decode=22.05 turn=28.284s finish=stop calls=[]
+[s0 t26] prompt=108381 new=3814 out=310 (reason None) ttft=13.976s decode=21.03 turn=28.673s finish=stop calls=[]
+[s0 t27] prompt=112276 new=3895 out=644 (reason None) ttft=14.73s decode=19.37 turn=48.058s finish=stop calls=[]
+[s0 t28] prompt=116357 new=4081 out=323 (reason None) ttft=15.398s decode=18.42 turn=33.017s finish=stop calls=[]
+== agent-replay-stock-t1 concurrency=1 turns=29
+  context bucket   turns  ttft med  decode med  reasoning med  turn_s med  calls valid/total
+    0K- 16K       3     7.30s       35.2            nan       13.9s  6/6
+   16K- 32K       4     7.94s       31.3            nan       30.5s  6/6
+   32K- 64K       8    10.17s       27.4            nan       49.6s  3/3
+   64K- 96K       8    12.36s       23.2            nan       30.8s  1/1
+   96K-999K       6    14.34s       20.9            nan       31.9s  0/0
+  aggregate: 18892 completion tokens in 1274s wall = 14.8 tok/s
+  draft acceptance: 0.479 (24894 drafted)

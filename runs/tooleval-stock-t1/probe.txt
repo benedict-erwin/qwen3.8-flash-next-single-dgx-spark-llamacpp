@@ -1,0 +1,4 @@
+✓ Server at http://127.0.0.1:18080 is ready
+  Models: qwen3.8-flash-next
+  ✓ Tool-call wire parsing verified: structured tool_calls arrived with intact 
+arguments
