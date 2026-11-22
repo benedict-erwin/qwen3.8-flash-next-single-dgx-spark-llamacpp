@@ -70,14 +70,15 @@ UBATCH="${UBATCH:-}"
 METRICS="${METRICS:-1}"
 
 EXTRA=()
+SPEC_TYPES=()
 LABEL="baseline"
 USE_MMAP=0
 VISION=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --ngram-mod) EXTRA+=(--spec-type ngram-mod); LABEL="ngram-mod" ;;
-    --mtp)       EXTRA+=(--spec-type draft-mtp -md "$MTP" -ngld 999); LABEL="mtp" ;;
+    --ngram-mod) SPEC_TYPES+=(ngram-mod) ;;
+    --mtp)       SPEC_TYPES+=(draft-mtp); EXTRA+=(-md "$MTP" -ngld 999) ;;
     --mmap)      USE_MMAP=1 ;;
     --vision)    VISION=1 ;;
     --nmax)      shift; NMAX="$1" ;;
@@ -87,8 +88,14 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
+# --spec-type takes a comma-separated list, so --mtp and --ngram-mod combine: the server
+# asks the n-gram lookup first and falls back to the MTP head when it has no match.
+if [[ ${#SPEC_TYPES[@]} -gt 0 ]]; then
+  LABEL=$(IFS=+; echo "${SPEC_TYPES[*]}"); LABEL=${LABEL//draft-/}
+  EXTRA+=(--spec-type "$(IFS=,; echo "${SPEC_TYPES[*]}")")
+fi
 # --spec-draft-n-max only means anything once a spec type is active; p-min only for MTP.
-[[ ${#EXTRA[@]} -gt 0 ]] && EXTRA+=(--spec-draft-n-max "$NMAX")
+[[ ${#SPEC_TYPES[@]} -gt 0 ]] && EXTRA+=(--spec-draft-n-max "$NMAX")
 [[ " ${EXTRA[*]} " == *draft-mtp* ]] && EXTRA+=(--spec-draft-p-min "$PMIN")
 
 # mmap keeps the 26.82 GiB PLE table in reclaimable page cache rather than

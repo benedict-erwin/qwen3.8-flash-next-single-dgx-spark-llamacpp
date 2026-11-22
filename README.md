@@ -95,6 +95,18 @@ HumanEval+ plus problems higher (95.1%); with one run per side that is inside th
 spread of the Q8_0 head itself. A Q3_K projection and a
 fully Q4_K head were also tried and added nothing (`OPTIMIZATION.md`, 2026-11-12).
 
+### Optional: n-gram drafts next to the MTP head (`NGRAM=1`)
+
+`NGRAM=1 ./stack.sh start llamacpp` adds llama.cpp's `ngram-mod` drafter to the MTP head. When
+the last 24 tokens of the reply also occur earlier in the context, it drafts the 48–64 tokens
+that followed them there; otherwise the MTP head drafts as usual. On a recorded 16-turn agent
+conversation (context to ~80k tokens, patched build, Q4_K head, `nmax 4` / `pmin 0.35`) the four
+turns that rewrite code from the context went from 42.2 to 59.3 tok/s (two of them from ~42 to
+~97), while the twelve other turns lost 1% (34.85 → 34.4). It is off by default because a session
+that rarely repeats its context only pays that 1%, and because the reply text can differ from the
+MTP-only one (10 of 16 turns here). Numbers and method: `OPTIMIZATION.md`, 2026-11-23;
+`runs/ngram-ab-2026-11-23.jsonl`.
+
 ### Optional: build it yourself to drop `-ub 256`
 
 The prefill crash that forces `-ub 256` is upstream issue ggml-org/llama.cpp#27792: the
@@ -525,7 +537,7 @@ server library.
 | Script | Purpose |
 |---|---|
 | `stack.sh` | start / stop / status / help for either backend, with a memory preflight; `--clock-cap` for a lower-power GPU clock; `--model=NAME` for a named GGUF from `stack.local` |
-| `serve.sh` | launches llama-server directly (`--mtp`, `--nmax`, `--pmin`, `--vision`, `--ngram-mod`, `--mmap`, `CTX=`, `BUILD=`, `FORK=`, `UBATCH=`, `MODEL=`, `MTP_MODEL=`, `METRICS=`) |
+| `serve.sh` | launches llama-server directly (`--mtp`, `--nmax`, `--pmin`, `--vision`, `--ngram-mod` (combines with `--mtp`), `--mmap`, `CTX=`, `BUILD=`, `FORK=`, `UBATCH=`, `MODEL=`, `MTP_MODEL=`, `METRICS=`) |
 | `download-parts.sh` | main GGUF, 104 GiB |
 | `download-mtp.sh` | MTP draft head, 3.85 GiB |
 | `requant-mtp-head.sh` | optional lighter draft head: the MTP head's own `output.weight` at Q4_K, seconds, no download; use with `MTP_MODEL=` |
@@ -536,6 +548,7 @@ server library.
 | `bench-code.sh` | coding-shaped benchmark against llama.cpp |
 | `bench-stream.py` | streaming benchmark; the only one valid for comparing across backends |
 | `bench-chat.py` | decode rate on prose and thinking prompts through chat completions (llama.cpp) |
+| `bench-replay.py` | a recorded 16-turn coding-agent conversation replayed byte-identically, for A/B runs of server settings (llama.cpp) |
 | `bench-longctx.py` | decode speed against context depth (8k–64k by default, `--sizes`) from llama-server's own timings; llama.cpp A/B only, `--fixed` for byte-identity checks |
 | `cache-ratio.py` | prefix-cache hit rate of real usage, reconstructed from the llama-server log |
 | `cache-probe.py` | does resending a turn hit the prefix cache? Generates each turn shape (text, tool call, streaming...), resends it as a client would, reads `cached_tokens`, and diffs the re-rendered history against the generated tokens |

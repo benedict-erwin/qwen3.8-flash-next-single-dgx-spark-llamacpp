@@ -186,6 +186,9 @@ Environment (start llamacpp; all optional, defaults are the measured profile)
   MTP=0                  Disable speculative decoding (diagnostics only, decode ~24 tok/s).
   NMAX=3  PMIN=0.50      Speculative draft length and confidence threshold.
   MTP_MODEL=<gguf>       Another MTP draft head, e.g. the lighter one ./requant-mtp-head.sh writes.
+  NGRAM=1                Add the n-gram lookup drafter next to the MTP head: much faster when a
+                         reply repeats text from the context (file rewrites), ~1% slower
+                         otherwise (OPTIMIZATION.md, 2026-11-23). Default: off.
   METRICS=0              No Prometheus /metrics endpoint. Default: on (counters only; README,
                          "Metrics for a dashboard").
   UBATCH=256             Physical batch; 256 avoids the CUDA prefill crash on the prebuilt fork.
@@ -256,6 +259,8 @@ start)
     # guaranteed byte-identical across NMAX/PMIN values: verification batches differ, so near-ties can
     # resolve differently. PMIN=0.75 restores the old behaviour.
     SPEC=(--mtp --nmax "${NMAX:-3}" --pmin "${PMIN:-0.50}"); [ "${MTP:-1}" = 0 ] && SPEC=()
+    # NGRAM=1 adds the n-gram lookup drafter next to the MTP head (text copied from the context).
+    [ "${NGRAM:-0}" = 1 ] && SPEC+=(--ngram-mod)
     UBATCH="${UBATCH:-256}" BUILD=fork nohup ./serve.sh "${SPEC[@]}" "${VIS[@]}" > runs/serve-current.log 2>&1 &
     if wait_ready "$LC_PORT" 300; then
       echo ">> READY  http://$HOST:$LC_PORT/v1  (used $(used_gib) GiB, available $(avail) GiB)"

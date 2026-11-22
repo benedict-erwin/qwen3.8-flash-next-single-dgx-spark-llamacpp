@@ -1844,3 +1844,53 @@ the next bandwidth kernel `[Inference]`.
 So the dense shortfall is not recoverable by kernel or scheduling work on this build. What is left
 of the 2026-11-14 ceiling is the launch count (elementwise and `quantize_q8_1`, 6% of a step, plus
 part of the idle time), which has no cheap pre-test.
+
+## 2026-11-23: n-gram drafts next to the MTP head — +41% on edit-shaped turns, −1% on the rest
+
+**Why.** In real agent use the MTP head's drafts are rejected far more often than in the
+benchmarks: 0.545 overall acceptance over the 1,124 requests of one long session
+(`draft acceptance` lines of that session's server log, not tracked), against ~0.87 on short code
+prompts. A coding agent also spends part of its output repeating text that is already in the
+context (rewriting a function, the `old_string` of an edit). `--spec-type` takes a list, and the
+server asks the n-gram speculators first and the draft model second
+(`common/speculative.cpp`, "this list here defines the priority"), so `draft-mtp,ngram-mod`
+drafts from the context when the last 24 tokens match and from the MTP head otherwise.
+`ngram-mod` alone had been measured once, on prose with varied prompts: zero accepted drafts
+("Execution results 2026-09-03").
+
+**Method.** `bench-replay.py`: one recorded conversation of 16 turns, each pasting a
+16,000-character excerpt of a llama.cpp source file and asking for one task; turns 1–12 are mixed
+(summaries, new code, review, prose), turns 13–16 are edit-shaped (rewrite functions from the
+excerpt, an `edit_file` call, re-emit 80 lines with comments). Greedy, thinking alternating, at
+most 700 tokens a turn, context 4.6k → 79.4k tokens. The first run records the replies; every
+later run replays the same history, so all four runs saw identical prompts. Stock UD-Q4_K_XL,
+build `HC_FUSE=1`, Q4_K draft head, `nmax 4`, `pmin 0.35`, `-ub 512`, context 262144, one slot;
+`ngram-mod` at its defaults (match 24, draft 48–64). Order A B A B, a fresh server start each.
+Rates are completion tokens over the server's `predicted_ms`.
+
+| | Turns 1–12 (mixed) | Turns 13–16 (edit-shaped) | All 16 | Draft acceptance, all |
+|---|---|---|---|---|
+| MTP only, run a / b | 34.85 / 34.85 tok/s | 42.16 / 42.38 | 36.67 / 36.72 | 0.732 |
+| MTP + `ngram-mod`, run a / b | 34.53 / 34.29 | 59.43 / 59.19 | 39.25 / 39.00 | 0.695 |
+| Change | −1% | **+41%** | +7% | |
+
+Source: `runs/ngram-ab-2026-11-23.jsonl`. No error or assert in any of the four server logs.
+
+Per turn, the gain is all-or-nothing: turn 13 (two functions re-emitted with a log line)
+44.9 → 95.5 tok/s and turn 16 (80 lines re-emitted) 39.5 → 98.0, turn 15 (`edit_file` JSON)
+42.7 → 50.6; turn 14 (rewrite a function, thinking on) lost, 41.7 → 36.6, and so did turns 6, 9
+and 10 by 6–11%. [Inference] A 48–64-token draft that fails early costs a wide verification
+batch for nothing, which is what the losing turns pay; `--spec-ngram-mod-n-min` /
+`-n-max` / `-n-match` were not swept.
+
+Two things to know before turning it on:
+
+- The reply text is not the MTP-only text: 6 of 16 turns were byte-identical between the two
+  configurations (16 of 16 between the two runs of the same configuration). Same cause as for
+  different `nmax` / `pmin` values: the verification batches differ.
+- The 7% is a property of this conversation's mix (4 edit turns of 16), not of agent work in
+  general. A session that never re-emits context only gets the −1%.
+
+Shipped as an option, `NGRAM=1` in `stack.sh` (`serve.sh --mtp --ngram-mod`); the default is
+unchanged. `serve.sh` previously passed two separate `--spec-type` flags when both switches were
+given, so the combination could not be reached from the scripts before.
