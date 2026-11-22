@@ -162,7 +162,8 @@ Commands
                          Needs: the model files from download-parts.sh (+ download-mtp.sh),
                          the fork from download-fork.sh; for vllm the vllm-dgx container.
   stop                   Stop whichever backend is running and wait until memory is back.
-  status                 Which backend is up, Ollama's loaded models, free memory, GPU clock.
+  status                 Which backend is up and with which options, whether /metrics answers,
+                         Ollama's loaded models, free memory, GPU clock.
   help                   This text.
 
 Flags
@@ -293,6 +294,18 @@ status)
     echo "llama.cpp : running (pid $p, port $LC_PORT)"
     m=$(sed -n 's/^\[serve\] model=//p' runs/serve-current.log 2>/dev/null | head -1)
     if [ -n "$m" ]; then n=$(model_profile_of "$m"); echo "model     : ${n:+$n -- }$m"; fi
+    # What this server was started with (second [serve] line of the log), and whether the
+    # Prometheus endpoint really answers -- it is on by default, so stack.local never lists it.
+    o=$(sed -n 's/^\[serve\] build=//p' runs/serve-current.log 2>/dev/null | head -1)
+    if [ -n "$o" ]; then
+      echo "options   : $(echo "build=$o" | grep -oE '(config|nmax|pmin|ctx|vision)=[^ ]+' | tr '\n' ' ')"
+    fi
+    mc=$(curl -s -o /dev/null -m 3 -w '%{http_code}' "${AUTH[@]}" "http://$HOST:$LC_PORT/metrics" 2>/dev/null)
+    case "$mc" in
+      200) echo "metrics   : on  (GET http://$HOST:$LC_PORT/metrics)" ;;
+      501) echo "metrics   : off (started with METRICS=0 or before it became the default)" ;;
+      *)   echo "metrics   : no answer (HTTP ${mc:-none})" ;;
+    esac
   else
     echo "llama.cpp : stopped"
   fi
