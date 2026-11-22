@@ -77,6 +77,7 @@ not guessed:
 | Context | 131072 | `serve.sh` (`CTX=`) |
 | Physical batch | `-ub 256` | `stack.sh` (`UBATCH=`) |
 | Vision | projector loaded whenever `models/mmproj/mmproj-BF16.gguf` exists | `stack.sh` (`VISION=0`) |
+| Metrics | Prometheus text at `GET /metrics` (README, "Metrics for a dashboard") | `serve.sh` (`METRICS=0`) |
 | Model id | `qwen3.8-flash-next` (via `--alias`) | `serve.sh` (`ALIAS=`) |
 | Bind address | `127.0.0.1:18080`, no auth | `serve.sh` (`HOST=`, `API_KEY=`) |
 

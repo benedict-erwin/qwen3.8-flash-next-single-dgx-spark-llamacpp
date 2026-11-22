@@ -12,6 +12,7 @@
 #                (needs ./download-mmproj.sh first)
 #   --nmax N     max draft tokens per step (default 2)
 #   --pmin P     min draft probability to keep a draft token (default 0.50 since 2026-09-06; --mtp only)
+#   METRICS=0    no Prometheus /metrics endpoint (on by default; see README, "Metrics for a dashboard")
 #   BUILD=build  use the old 5d4a3be binary instead of build-new
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -62,6 +63,11 @@ ALIAS="${ALIAS:-qwen3.8-flash-next}"
 # Physical batch size for prefill. Unset = llama.cpp default (2048 logical / 512
 # physical). See OPTIMIZATION.md, 2026-09-04 (the CUDA crash during prefill).
 UBATCH="${UBATCH:-}"
+# Prometheus text at GET /metrics: token and time counters, cache reuse, queue depth
+# and the speculative-decoding counters (drafted / accepted, per draft position).
+# The server only counts what it already measures, and the endpoint sits behind
+# API_KEY like every other one except /health. METRICS=0 leaves it off.
+METRICS="${METRICS:-1}"
 
 EXTRA=()
 LABEL="baseline"
@@ -96,13 +102,14 @@ if [[ " ${EXTRA[*]} " == *draft-mtp* && ! -f "$MTP" ]]; then
 fi
 # The vision projector is a separate 0.85 GiB gguf; without --vision the server
 # stays text-only and image_url parts are rejected, exactly as before.
+[[ "$METRICS" == 0 ]] || EXTRA+=(--metrics)
 if (( VISION )); then
   [[ -f "$MMPROJ" ]] || { echo "missing vision projector: $MMPROJ -- run ./download-mmproj.sh" >&2; exit 1; }
   EXTRA+=(--mmproj "$MMPROJ")
 fi
 
 echo "[serve] model=$MODEL"
-echo "[serve] build=$BUILD config=$LABEL mmap=$USE_MMAP vision=$VISION nmax=$NMAX pmin=$PMIN ctx=$CTX alias=$ALIAS host=$HOST:$PORT auth=$([ -n "$API_KEY" ] && echo yes || echo no)"
+echo "[serve] build=$BUILD config=$LABEL mmap=$USE_MMAP vision=$VISION metrics=$([[ "$METRICS" == 0 ]] && echo 0 || echo 1) nmax=$NMAX pmin=$PMIN ctx=$CTX alias=$ALIAS host=$HOST:$PORT auth=$([ -n "$API_KEY" ] && echo yes || echo no)"
 # LAUNCHER wraps the binary for profiling, e.g. LAUNCHER="nsys launch -t cuda",
 # so a profiled run still goes through stack.sh and its memory preflight.
 # shellcheck disable=SC2086

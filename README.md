@@ -448,6 +448,69 @@ logs), a session tracker for continuity across sessions, thinking level `medium`
 default, and a larger compaction reserve. Personal preferences, not part of the recipe —
 copy what you like, ignore the rest. [`pi/README.md`](pi/README.md) explains each value.
 
+## Metrics for a dashboard
+
+`serve.sh` starts llama-server with `--metrics`, so a Prometheus scraper (or `curl`) can
+read the server's counters at `GET /metrics`. The endpoint only reports what the server
+already counts. With `API_KEY` set it needs the same bearer token as the API; only
+`/health` stays open. `METRICS=0 ./stack.sh start llamacpp` leaves it off.
+
+```bash
+curl -s ${API_KEY:+-H "Authorization: Bearer $API_KEY"} http://127.0.0.1:18080/metrics
+```
+
+All series are prefixed `llamacpp:` and are totals since the server started, so a
+dashboard should plot rates (`rate()` in PromQL) rather than the raw values:
+
+| Series | Type | What it is |
+|---|---|---|
+| `prompt_tokens_total` | counter | prompt tokens actually evaluated (cached ones excluded) |
+| `prompt_tokens_cached_total` | counter | prompt tokens reused from the prefix cache |
+| `prompt_seconds_total` | counter | time spent in prefill |
+| `tokens_predicted_total` | counter | generated tokens |
+| `tokens_predicted_seconds_total` | counter | time spent generating |
+| `n_decode_total` | counter | `llama_decode()` calls, speculative and multimodal ones excluded |
+| `n_tokens_max` | counter | longest sequence seen (prompt + generation): the context high-water mark |
+| `spec_decode_num_draft_tokens_total` | counter | tokens the MTP head drafted |
+| `spec_decode_num_accepted_tokens_total` | counter | drafted tokens the target accepted |
+| `spec_decode_num_drafts_total` | counter | verification steps |
+| `spec_decode_num_accepted_tokens_per_pos_total{position="N"}` | counter | accepted tokens per draft position; appears after the first speculative request |
+| `prompt_tokens_seconds` | gauge | average prefill rate, tok/s |
+| `predicted_tokens_seconds` | gauge | average decode rate, tok/s |
+| `requests_processing` | gauge | requests being served now |
+| `requests_deferred` | gauge | requests waiting for a slot |
+| `n_busy_slots_per_decode` | gauge | average busy slots per decode call |
+
+The ratios this recipe's numbers are built on fall out of the counters: draft acceptance
+is `spec_decode_num_accepted_tokens_total / spec_decode_num_draft_tokens_total`, tokens
+per verification step is `tokens_predicted_total / spec_decode_num_drafts_total`
+[Inference: holds while every decode step is speculative], and the prefix-cache hit rate
+is `prompt_tokens_cached_total / (prompt_tokens_cached_total + prompt_tokens_total)`.
+The list above is read from the fork's source (`tools/server/server-task.cpp`,
+b10798 tree); the shipped b10715 prebuilt carries the same series names in its
+server library.
+
+`/metrics` is server-wide and cumulative. Three other sources fill in what it lacks:
+
+- **`GET /slots`** (on by default): one object per slot with `is_processing`, `n_ctx`,
+  the current prompt size (`n_prompt_tokens`, `n_prompt_tokens_processed`,
+  `n_prompt_tokens_cache`), tokens decoded so far and the request's sampling
+  parameters. This is the live view: context fill, and whether a long prefill is
+  still running. The prompt and generated text are only included when the server runs
+  with `LLAMA_SERVER_SLOTS_DEBUG=1`, so think about who can reach the endpoint before
+  setting that.
+- **`timings` in every response**: per request `cache_n`, `prompt_n`, `prompt_ms`,
+  `predicted_n`, `predicted_ms`, the two rates, and `draft_n` / `draft_n_accepted`
+  when speculative decoding ran. `"timings_per_token": true` in the request body
+  attaches it to every streamed chunk. This is the only per-request source, so a
+  dashboard that wants latency distributions has to log it on the client side.
+- **The host**: llama-server knows nothing about the machine. GPU clock, power and
+  temperature come from `nvidia-smi --query-gpu=clocks.gr,power.draw,temperature.gpu
+  --format=csv,noheader,nounits`, and memory from `MemAvailable` in `/proc/meminfo`
+  (the GPU shares it; `nvidia-smi` answers `[N/A]` for `memory.used` on GB10).
+  `node_exporter` and a GPU exporter cover the same ground for
+  Prometheus.
+
 ## Documents
 
 | File | Contents |
@@ -462,7 +525,7 @@ copy what you like, ignore the rest. [`pi/README.md`](pi/README.md) explains eac
 | Script | Purpose |
 |---|---|
 | `stack.sh` | start / stop / status / help for either backend, with a memory preflight; `--clock-cap` for a lower-power GPU clock; `--model=NAME` for a named GGUF from `stack.local` |
-| `serve.sh` | launches llama-server directly (`--mtp`, `--nmax`, `--pmin`, `--vision`, `--ngram-mod`, `--mmap`, `CTX=`, `BUILD=`, `FORK=`, `UBATCH=`, `MODEL=`, `MTP_MODEL=`) |
+| `serve.sh` | launches llama-server directly (`--mtp`, `--nmax`, `--pmin`, `--vision`, `--ngram-mod`, `--mmap`, `CTX=`, `BUILD=`, `FORK=`, `UBATCH=`, `MODEL=`, `MTP_MODEL=`, `METRICS=`) |
 | `download-parts.sh` | main GGUF, 104 GiB |
 | `download-mtp.sh` | MTP draft head, 3.85 GiB |
 | `requant-mtp-head.sh` | optional lighter draft head: the MTP head's own `output.weight` at Q4_K, seconds, no download; use with `MTP_MODEL=` |
