@@ -56,43 +56,36 @@ command -v nvcc >/dev/null || { echo "nvcc not found: install the CUDA toolkit f
 [ -d "$MANIFEST/.git" ] || git clone -q --depth 1 --branch "$TAG" https://github.com/unslothai/llama.cpp "$MANIFEST"
 [ -d "$SRC/.git" ] || git clone -q https://github.com/ggml-org/llama.cpp "$SRC"   # full clone: merges need history
 
-( cd "$SRC" && git config merge.conflictStyle diff3 \
-  && python3 "../../patches/compose-mix.py" "$UPSTREAM_TAG" "../../$MANIFEST/scripts/unsloth/pr-set.json" "../../$MANIFEST/scripts/unsloth/additive_merge.py" )
+# Compose once per tree. compose-mix.py starts with `git checkout -B mix <tag>`, which refuses to
+# run over the patched files, so a second run (another variant on the same tree) must not repeat it.
+if [ "$(cat "$SRC/.git/mix-composed" 2>/dev/null)" = "$TAG" ]; then
+  echo "[mix] $SRC already holds $TAG, reusing it (delete the directory to compose from scratch)"
+else
+  ( cd "$SRC" && git config merge.conflictStyle diff3 \
+    && python3 "../../patches/compose-mix.py" "$UPSTREAM_TAG" "../../$MANIFEST/scripts/unsloth/pr-set.json" "../../$MANIFEST/scripts/unsloth/additive_merge.py" )
+  echo "$TAG" > "$SRC/.git/mix-composed"
+fi
 
 ( cd "$SRC"
-  if git apply --check "../../$PATCH" 2>/dev/null; then git apply "../../$PATCH"; echo "[patch] applied $PATCH"
-  elif git apply --reverse --check "../../$PATCH" 2>/dev/null; then echo "[patch] already applied"
-  else echo "!! $PATCH does not apply to the composed tree; upstream may have fixed or moved the line" >&2; exit 1; fi
-  if git apply --check "../../$PATCH_CHAT" 2>/dev/null; then git apply "../../$PATCH_CHAT"; echo "[patch] applied $PATCH_CHAT"
-  elif git apply --reverse --check "../../$PATCH_CHAT" 2>/dev/null; then echo "[patch] already applied $PATCH_CHAT"
-  else echo "!! $PATCH_CHAT does not apply; it was written against mix b10798-mix-659e406" >&2; exit 1; fi
-  if [ "$QSA_GATHER" = 1 ]; then
-    if git apply --check "../../$PATCH_QSA" 2>/dev/null; then git apply "../../$PATCH_QSA"; echo "[patch] applied $PATCH_QSA"
-    elif git apply --reverse --check "../../$PATCH_QSA" 2>/dev/null; then echo "[patch] already applied $PATCH_QSA"
-    else echo "!! $PATCH_QSA does not apply; it was written against mix b10798-mix-659e406" >&2; exit 1; fi
-  elif git apply --reverse --check "../../$PATCH_QSA" 2>/dev/null; then
-    git apply --reverse "../../$PATCH_QSA"; echo "[patch] removed $PATCH_QSA (QSA_GATHER=0)"
-  fi
+  put() {   # put <patch> <note shown when it does not apply>
+    if git apply --check "../../$1" 2>/dev/null; then git apply "../../$1"; echo "[patch] applied $1"
+    elif git apply --reverse --check "../../$1" 2>/dev/null; then echo "[patch] already applied $1"
+    else echo "!! $1 does not apply; $2" >&2; exit 1; fi
+  }
+  drop() {  # drop <patch>: take it out again if an earlier run of another variant put it in
+    if git apply --reverse --check "../../$1" 2>/dev/null; then git apply --reverse "../../$1"; echo "[patch] removed $1"; fi
+  }
+  # Optional patches stack (QSA, then HC fusion, top-k, prefetch), so they come off in reverse
+  # order before anything is applied.
+  if [ "$HC_FUSE" != 1 ]; then drop "$PATCH_PF"; drop "$PATCH_TOPK"; drop "$PATCH_HCF"; fi
+  if [ "$QSA_GATHER" != 1 ]; then drop "$PATCH_QSA"; fi
+  put "$PATCH"      "upstream may have fixed or moved the line"
+  put "$PATCH_CHAT" "it was written against mix b10798-mix-659e406"
+  if [ "$QSA_GATHER" = 1 ]; then put "$PATCH_QSA" "it was written against mix b10798-mix-659e406"; fi
   if [ "$HC_FUSE" = 1 ]; then
-    if git apply --check "../../$PATCH_HCF" 2>/dev/null; then git apply "../../$PATCH_HCF"; echo "[patch] applied $PATCH_HCF"
-    elif git apply --reverse --check "../../$PATCH_HCF" 2>/dev/null; then echo "[patch] already applied $PATCH_HCF"
-    else echo "!! $PATCH_HCF does not apply; it was written against the QSA tree of mix b10798-mix-659e406" >&2; exit 1; fi
-  elif git apply --reverse --check "../../$PATCH_HCF" 2>/dev/null; then
-    git apply --reverse "../../$PATCH_HCF"; echo "[patch] removed $PATCH_HCF (HC_FUSE=0)"
-  fi
-  if [ "$HC_FUSE" = 1 ]; then
-    if git apply --check "../../$PATCH_TOPK" 2>/dev/null; then git apply "../../$PATCH_TOPK"; echo "[patch] applied $PATCH_TOPK"
-    elif git apply --reverse --check "../../$PATCH_TOPK" 2>/dev/null; then echo "[patch] already applied $PATCH_TOPK"
-    else echo "!! $PATCH_TOPK does not apply" >&2; exit 1; fi
-  elif git apply --reverse --check "../../$PATCH_TOPK" 2>/dev/null; then
-    git apply --reverse "../../$PATCH_TOPK"; echo "[patch] removed $PATCH_TOPK (HC_FUSE=0)"
-  fi
-  if [ "$HC_FUSE" = 1 ]; then
-    if git apply --check "../../$PATCH_PF" 2>/dev/null; then git apply "../../$PATCH_PF"; echo "[patch] applied $PATCH_PF"
-    elif git apply --reverse --check "../../$PATCH_PF" 2>/dev/null; then echo "[patch] already applied $PATCH_PF"
-    else echo "!! $PATCH_PF does not apply" >&2; exit 1; fi
-  elif git apply --reverse --check "../../$PATCH_PF" 2>/dev/null; then
-    git apply --reverse "../../$PATCH_PF"; echo "[patch] removed $PATCH_PF (HC_FUSE=0)"
+    put "$PATCH_HCF"  "it was written against the QSA tree of mix b10798-mix-659e406"
+    put "$PATCH_TOPK" "it needs the HC fusion tree"
+    put "$PATCH_PF"   "it needs the HC fusion tree"
   fi
   # The web UI bundle is downloaded at build time, by build number. A composed tree has a build
   # number no bundle exists for, and the "latest" fallback no longer matches this tree's embed

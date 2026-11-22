@@ -2042,3 +2042,25 @@ bundle is downloaded by build number, the composed tree's number (b10925) has no
 Decode after the rebuild, `bench-chat.py` on the abliterated profile with `NGRAM=1`: median
 36.75 tok/s over 9 prompts (not tracked; a sanity check against the 35.3–35.8 of 2026-11-12, not
 a comparison).
+
+**`build-fork.sh` tested end to end, 2026-11-23.** From a fresh clone of this repository:
+
+| Run | Result |
+|---|---|
+| `./build-fork.sh` (clone upstream, compose, patch, build) | ok, 8 min 13 s, `forks/unsloth-mixfix` |
+| `HC_FUSE=1 QSA_GATHER=1 ./build-fork.sh` on the same tree | **failed** in the compose step, before this fix |
+| same, after the fix | ok, four optional patches applied on top |
+| `./build-fork.sh` again (back to the default variant) | ok, the four optional patches removed, two base patches left |
+| `HC_FUSE=1 QSA_GATHER=1 ./build-fork.sh` again | ok |
+
+The failure was older than today's patch: `compose-mix.py` begins with `git checkout -B mix <tag>`,
+and git refuses to overwrite the files an earlier run had patched (`mmq.cu` was in its list as
+well as `chat.cpp`), so a second run on an existing tree never got as far as the "already
+applied" and "removed" branches. The script now composes a tree once (marker file
+`.git/mix-composed`) and takes the optional patches off in reverse order before applying
+anything. The binary of the `HC_FUSE=1` run from the fresh clone was then started and passed
+`bench-schema-tools.py` with no grammar error in its log.
+
+Not changed: every variant is built in the same `build` directory and `forks/unsloth-*` are
+symlinks into it, so after building another variant an older `FORK=` name runs the newest
+binary. Build the variant you want last, or keep one source tree per variant.
