@@ -311,8 +311,10 @@ failed to parse grammar`, when a request carries `response_format: {"type": "jso
 and a `tools` list with the default `tool_choice`. The schema alone works, and so does the
 combination with `"tool_choice": "none"`. A client that needs a schema-shaped final answer after
 tool calls should send the schema only on the turn where it sets `tool_choice` to `none`.
-`"tool_choice": "required"` is also not enforced on either build: the model can still answer in
-text (one request each, 2026-11-23).
+The cause is in the fork's chat format for this model (`common/chat.cpp`, the Qwen3-Coder
+initializer): with a schema it builds the schema-only parser, but still marks the grammar as
+lazy because tools are present, and a lazy grammar is built from tool-call trigger rules that
+this parser does not have, so the grammar comes out empty.
 
 ### Reaching the server from another machine
 

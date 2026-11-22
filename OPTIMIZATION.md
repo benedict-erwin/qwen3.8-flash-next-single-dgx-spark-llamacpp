@@ -1953,12 +1953,20 @@ grammar`. Reproduced by hand on both builds, greedy, a two-field schema and one 
 | json_schema + `tools` (thinking on or off) | **400** | **400** |
 | json_schema + `tools` + `tool_choice: "none"` | 200, valid JSON | not run |
 | `response_format` json_object + `tools` | 200 (JSON in a code fence) | not run |
-| `tools` + `tool_choice: "required"`, prompt that needs no tool | 200, text answer, no call | 200, text answer, no call |
+| `tools` + `tool_choice: "required"`, prompt that needs no tool, 200–300 tokens | 200, text, no call yet | 200, text, no call yet |
 
 So the schema path works and the tool path works, and the combination with tool choice left on
-`auto` fails before sampling. [Inference] The chat format for this model builds its own grammar
-for tool calls and the schema is not merged into it. Not searched upstream. `tool_choice:
-"required"` not being enforced is a second, separate gap (one request per build).
+`auto` fails before sampling. The cause is in `common/chat.cpp`, `common_chat_params_init_qwen3_coder`
+(read in the b10798 tree): with a schema present the parser is the schema-only one, but
+`grammar_lazy` is still set from `has_tools && tool_choice == auto`, and a lazy grammar is built
+from the tool-call trigger rules, which that parser does not contain; the result is the empty
+`root` above. Not searched upstream.
+
+The last row is not a second bug. With `tool_choice: "required"` the grammar lets the model
+write free text before the call it must end with, and at 200–300 tokens these two requests were
+cut off before reaching it. The same request on the abliterated profile returned a `lookup` call
+after 114 tokens (`finish_reason: tool_calls`). An earlier revision of this section and of the
+README called it "not enforced"; that was wrong.
 
 ### Agent loop
 
