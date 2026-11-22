@@ -1,0 +1,53 @@
+diff --git a/common/chat.cpp b/common/chat.cpp
+index 5672cff10..bf88c9380 100644
+--- a/common/chat.cpp
++++ b/common/chat.cpp
+@@ -1239,13 +1239,15 @@ static common_chat_params common_chat_params_init_qwen3_coder(const common_chat_
+                                    (p.literal("</think>") | p.peek(p.literal("<tool_call>"))));
+         }
+ 
+-        // Response format parser
+-        if (has_response_format) {
++        const bool use_tools = has_tools && inputs.tool_choice != COMMON_CHAT_TOOL_CHOICE_NONE;
++
++        // Response format parser (no tools in play)
++        if (has_response_format && !use_tools) {
+             return generation_prompt + (reasoning << p.content(p.schema(p.json(), "response-format", inputs.json_schema)));
+         }
+ 
+         // Tool call parser
+-        if (has_tools && inputs.tool_choice != COMMON_CHAT_TOOL_CHOICE_NONE) {
++        if (use_tools) {
+             auto arg_close  = p.tool_arg_close(p.literal("\n</parameter>\n"));
+             auto arg_string = p.rule("xml-arg-string",
+                 p.ac(p.tool_arg_string_value(p.until("\n</parameter>\n")) + arg_close, "\n</parameter>\n"));
+@@ -1301,6 +1303,19 @@ static common_chat_params common_chat_params_init_qwen3_coder(const common_chat_
+                 tool_call;
+ 
+             auto calls      = inputs.parallel_tool_calls ? tool_call_first + p.zero_or_more(tool_call) : tool_call_first;
++
++            // response_format together with tools: the reply is either tool call(s) or the final
++            // answer in the requested schema ("required" leaves only the calls). The grammar is
++            // not lazy here, so free text before a call is not allowed.
++            if (has_response_format) {
++                auto only_calls = p.rule("tool-call-root", p.repeat(calls, 1, 1));
++                if (inputs.tool_choice == COMMON_CHAT_TOOL_CHOICE_REQUIRED) {
++                    return generation_prompt + (reasoning << only_calls);
++                }
++                auto answer = p.content(p.schema(p.json(), "response-format", inputs.json_schema));
++                return generation_prompt + (reasoning << (answer | only_calls));
++            }
++
+             auto tool_calls = p.trigger_rule("tool-call-root", p.repeat(calls, min_calls, 1));
+ 
+             return generation_prompt +
+@@ -1314,7 +1329,8 @@ static common_chat_params common_chat_params_init_qwen3_coder(const common_chat_
+     data.parser = parser.save();
+ 
+     if (include_grammar) {
+-        data.grammar_lazy = has_tools && inputs.tool_choice == COMMON_CHAT_TOOL_CHOICE_AUTO;
++        // a schema constrains the reply from its first token: never lazy
++        data.grammar_lazy = !has_response_format && has_tools && inputs.tool_choice == COMMON_CHAT_TOOL_CHOICE_AUTO;
+ 
+         data.grammar = build_grammar([&](const common_grammar_builder & builder) {
+             foreach_function(inputs.tools, [&](const json & tool) {

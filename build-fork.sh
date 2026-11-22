@@ -24,6 +24,10 @@
 # decode GEMV, extended to the multi-token MoE kernel; +2.3-3.4% decode on matched prompts
 # (OPTIMIZATION.md 2026-10-11). GGML_CUDA_MMVQ_PREFETCH=0 turns it off at runtime. Optional.
 #
+# Every variant also gets patches/chat-schema-with-tools.diff: without it a request that carries
+# response_format (JSON schema) together with tools is answered HTTP 400 "failed to parse grammar";
+# with it the reply is either a tool call or the answer in that schema (OPTIMIZATION.md 2026-11-23).
+#
 # How: the fork's release tag is a manifest, not a tree. CI assembles upstream <tag> + the
 # PR commits pinned in scripts/unsloth/pr-set.json (merged in order). patches/compose-mix.py
 # reproduces that composition on a full upstream clone; then the patch is applied and the
@@ -45,6 +49,7 @@ PATCH=patches/mmq-ids-tail-padding.patch
 PATCH_QSA=patches/unsloth-pr165-qsa-gather.diff
 PATCH_HCF=patches/hc-combine-fusion.diff
 PATCH_TOPK=patches/topk-deterministic.diff   # applied with HC_FUSE=1: GGML_CUDA_TOPK_DETERMINISTIC=1 (OPTIMIZATION.md 2026-10-10)
+PATCH_CHAT=patches/chat-schema-with-tools.diff   # always applied: response_format + tools (OPTIMIZATION.md 2026-11-23)
 PATCH_PF=patches/mmvq-spark-prefetch.diff    # applied with HC_FUSE=1: mmvq L2 prefetch on GB10 (OPTIMIZATION.md 2026-10-11)
 
 command -v nvcc >/dev/null || { echo "nvcc not found: install the CUDA toolkit first (13.0 was used here)" >&2; exit 1; }
@@ -58,6 +63,9 @@ command -v nvcc >/dev/null || { echo "nvcc not found: install the CUDA toolkit f
   if git apply --check "../../$PATCH" 2>/dev/null; then git apply "../../$PATCH"; echo "[patch] applied $PATCH"
   elif git apply --reverse --check "../../$PATCH" 2>/dev/null; then echo "[patch] already applied"
   else echo "!! $PATCH does not apply to the composed tree; upstream may have fixed or moved the line" >&2; exit 1; fi
+  if git apply --check "../../$PATCH_CHAT" 2>/dev/null; then git apply "../../$PATCH_CHAT"; echo "[patch] applied $PATCH_CHAT"
+  elif git apply --reverse --check "../../$PATCH_CHAT" 2>/dev/null; then echo "[patch] already applied $PATCH_CHAT"
+  else echo "!! $PATCH_CHAT does not apply; it was written against mix b10798-mix-659e406" >&2; exit 1; fi
   if [ "$QSA_GATHER" = 1 ]; then
     if git apply --check "../../$PATCH_QSA" 2>/dev/null; then git apply "../../$PATCH_QSA"; echo "[patch] applied $PATCH_QSA"
     elif git apply --reverse --check "../../$PATCH_QSA" 2>/dev/null; then echo "[patch] already applied $PATCH_QSA"
@@ -86,12 +94,17 @@ command -v nvcc >/dev/null || { echo "nvcc not found: install the CUDA toolkit f
   elif git apply --reverse --check "../../$PATCH_PF" 2>/dev/null; then
     git apply --reverse "../../$PATCH_PF"; echo "[patch] removed $PATCH_PF (HC_FUSE=0)"
   fi
+  # The web UI bundle is downloaded at build time, by build number. A composed tree has a build
+  # number no bundle exists for, and the "latest" fallback no longer matches this tree's embed
+  # step (the build stopped with "missing required asset(s)" on 2026-11-23), so pin the bundle
+  # of the upstream tag the mix is based on.
+  export HF_UI_VERSION="${HF_UI_VERSION:-$UPSTREAM_TAG}"
   cmake -B build -S . -DGGML_CUDA=ON -DGGML_CUDA_CUB_3DOT2=ON \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=native -DLLAMA_CURL=OFF
   cmake --build build -j"${JOBS:-8}" --target llama-server )
 
 mkdir -p "$OUT"
 for f in "$SRC"/build/bin/*; do ln -sf "$PWD/$f" "$OUT/$(basename "$f")"; done
-echo "llama.cpp version: mix $TAG composed locally ($(git -C "$SRC" rev-parse --short HEAD)) + $PATCH$([ "$QSA_GATHER" = 1 ] && echo " + $PATCH_QSA")$([ "$HC_FUSE" = 1 ] && echo " + $PATCH_HCF + $PATCH_TOPK + $PATCH_PF")" > "$OUT/BUILD_INFO.txt"
+echo "llama.cpp version: mix $TAG composed locally ($(git -C "$SRC" rev-parse --short HEAD)) + $PATCH + $PATCH_CHAT$([ "$QSA_GATHER" = 1 ] && echo " + $PATCH_QSA")$([ "$HC_FUSE" = 1 ] && echo " + $PATCH_HCF + $PATCH_TOPK + $PATCH_PF")" > "$OUT/BUILD_INFO.txt"
 LD_LIBRARY_PATH="$PWD/$OUT" "$OUT/llama-server" --version 2>&1 | head -1
 echo "FORK READY -> $OUT   (use: FORK=$(basename "$OUT") UBATCH=512 ./stack.sh start llamacpp)"

@@ -305,16 +305,23 @@ Details and caveats in `OPTIMIZATION.md`, 2026-11-23; `./bench-tools.sh` reruns 
 | Same loop, first token with nothing cached | 27 s / 58 s / 134 s at 16k / 32k / 64k | same file (`cold_probe`) |
 | Same loop, decode (median per bucket) | 35 tok/s under 16k, 27 at 32–64k, 21 at 96–116k; draft acceptance 0.48 overall | same file |
 
-**Known server limit: `response_format` with a JSON schema together with `tools`.** Both the
-shipped prebuilt (`b10715`) and the patched build answer HTTP 400, `Failed to initialize samplers:
-failed to parse grammar`, when a request carries `response_format: {"type": "json_schema", ...}`
-and a `tools` list with the default `tool_choice`. The schema alone works, and so does the
-combination with `"tool_choice": "none"`. A client that needs a schema-shaped final answer after
-tool calls should send the schema only on the turn where it sets `tool_choice` to `none`.
-The cause is in the fork's chat format for this model (`common/chat.cpp`, the Qwen3-Coder
-initializer): with a schema it builds the schema-only parser, but still marks the grammar as
-lazy because tools are present, and a lazy grammar is built from tool-call trigger rules that
-this parser does not have, so the grammar comes out empty.
+**`response_format` with a JSON schema together with `tools`: broken on the prebuilt, fixed in
+the builds from `build-fork.sh`.** The shipped prebuilt (`b10715`) answers HTTP 400, `Failed to
+initialize samplers: failed to parse grammar`, when a request carries
+`response_format: {"type": "json_schema", ...}` and a `tools` list with the default
+`tool_choice`. The schema alone works, and so does the combination with `"tool_choice": "none"`,
+so on the prebuilt a client should send the schema only on the turn where it sets `tool_choice`
+to `none`. The cause is in the fork's chat format for this model (`common/chat.cpp`, the
+Qwen3-Coder initializer): with a schema it builds the schema-only parser but still marks the
+grammar as lazy because tools are present, and a lazy grammar is built from tool-call trigger
+rules that this parser does not have, so the grammar comes out empty.
+
+`build-fork.sh` applies `patches/chat-schema-with-tools.diff` to every variant: the reply is then
+either a tool call or the final answer in the schema. With it the four rejected scenarios pass
+(`runs/tooleval-stock-schemafix/result.json`), which would put the run above at 187 of 208
+points if nothing else changed [Inference: single scenarios flip between runs at temperature
+1.0]. One consequence of the constraint: on such a request the model cannot write free text
+before a tool call. `./bench-schema-tools.py <key>` checks the combinations.
 
 ### Reaching the server from another machine
 
@@ -578,6 +585,7 @@ server library.
 | `bench-replay.py` | a recorded 16-turn coding-agent conversation replayed byte-identically, for A/B runs of server settings (llama.cpp) |
 | `bench-tools.sh` | tool calling: tool-eval-bench (installed separately, see the script header) and `bench-agent-replay.py`, results under `runs/tooleval-<label>/` and `runs/agent-replay-<label>/` |
 | `bench-agent-replay.py` | a coding-agent session driven by the model's own tool calls: first token, decode, cold-prefill probes and tool-call validity per turn as the context grows |
+| `bench-schema-tools.py` | does `response_format` + `tools` work: schema alone, with tools, after a tool result, streaming, thinking on and off |
 | `bench-longctx.py` | decode speed against context depth (8k–64k by default, `--sizes`) from llama-server's own timings; llama.cpp A/B only, `--fixed` for byte-identity checks |
 | `cache-ratio.py` | prefix-cache hit rate of real usage, reconstructed from the llama-server log |
 | `cache-probe.py` | does resending a turn hit the prefix cache? Generates each turn shape (text, tool call, streaming...), resends it as a client would, reads `cached_tokens`, and diffs the re-rendered history against the generated tokens |

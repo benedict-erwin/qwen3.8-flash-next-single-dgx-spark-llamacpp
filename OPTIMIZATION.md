@@ -2006,3 +2006,39 @@ completion tokens in 1,274 s wall including the cold probes; slowest turn 64 s).
   the model mostly reported that in prose instead of searching further. [Inference] That is
   a reasonable reaction to this synthetic repository rather than a tool-calling failure; the
   16-of-16 figure therefore rests on few calls.
+
+### Fix: `patches/chat-schema-with-tools.diff`
+
+Three changes in `common_chat_params_init_qwen3_coder`: the schema-only parser is used only when
+no tool can be called; with a schema and tools the parser is `reasoning`, then either the
+schema-shaped answer or the tool call(s) (`tool_choice: "required"` leaves only the calls); and
+the grammar is never lazy when a schema is present. `build-fork.sh` applies it to every variant.
+
+Checked on the `HC_FUSE=1` build with `bench-schema-tools.py` (greedy, stock, thinking on and
+off): schema alone, schema + tools when a tool is needed (a `lookup` call), the turn after the
+tool result (the JSON object), `required`, `none`, streaming, two calls in one turn, and tools
+without a schema as before; no grammar error in the server log. The one row that does not come
+back as JSON is "schema + tools, no tool needed" with thinking off, where the model calls
+`lookup` anyway: its choice, a well-formed call. A request whose prompt does not ask for JSON
+shows the limit of the approach: the schema is a constraint on the output, not part of the
+prompt, so a model that wants to answer in prose can only choose between `{` and a tool call,
+and in one such follow-up it made a pointless second call. Say in the prompt what the schema is
+for.
+
+tool-eval-bench, the five structured-output scenarios rerun on the patched build
+(`--scenarios TC-65 TC-66 TC-67 TC-68 TC-69`, otherwise as above):
+
+| | Before | After |
+|---|---|---|
+| TC-65, TC-66, TC-67, TC-69 | HTTP 400, excluded | pass |
+| TC-68 | fail (called tools when none were needed) | partial |
+
+Source: `runs/tooleval-stock-schemafix/result.json`. The full 104 were not rerun.
+
+**Build note.** Rebuilding the composed tree on 2026-11-23 stopped in the web-UI step: the UI
+bundle is downloaded by build number, the composed tree's number (b10925) has no bundle, and the
+`latest` fallback no longer matches this tree's embed step ("missing required asset(s)").
+`build-fork.sh` now sets `HF_UI_VERSION` to the upstream tag of the mix (b10798), which builds.
+Decode after the rebuild, `bench-chat.py` on the abliterated profile with `NGRAM=1`: median
+36.75 tok/s over 9 prompts (not tracked; a sanity check against the 35.3–35.8 of 2026-11-12, not
+a comparison).
