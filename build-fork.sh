@@ -97,7 +97,10 @@ fi
   cmake --build build -j"${JOBS:-8}" --target llama-server )
 
 mkdir -p "$OUT"
-for f in "$SRC"/build/bin/*; do ln -sf "$PWD/$f" "$OUT/$(basename "$f")"; done
+# Copy, not symlink: every variant is built in the same build directory, so links would make an
+# older FORK= name run whichever variant was built last. serve.sh puts the fork directory first
+# in LD_LIBRARY_PATH, which wins over the build path recorded in the binary.
+cp -a --remove-destination "$SRC"/build/bin/. "$OUT"/
 echo "llama.cpp version: mix $TAG composed locally ($(git -C "$SRC" rev-parse --short HEAD)) + $PATCH + $PATCH_CHAT$([ "$QSA_GATHER" = 1 ] && echo " + $PATCH_QSA")$([ "$HC_FUSE" = 1 ] && echo " + $PATCH_HCF + $PATCH_TOPK + $PATCH_PF")" > "$OUT/BUILD_INFO.txt"
 LD_LIBRARY_PATH="$PWD/$OUT" "$OUT/llama-server" --version 2>&1 | head -1
 echo "FORK READY -> $OUT   (use: FORK=$(basename "$OUT") UBATCH=512 ./stack.sh start llamacpp)"

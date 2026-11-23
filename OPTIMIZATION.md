@@ -2061,6 +2061,7 @@ applied" and "removed" branches. The script now composes a tree once (marker fil
 anything. The binary of the `HC_FUSE=1` run from the fresh clone was then started and passed
 `bench-schema-tools.py` with no grammar error in its log.
 
-Not changed: every variant is built in the same `build` directory and `forks/unsloth-*` are
-symlinks into it, so after building another variant an older `FORK=` name runs the newest
-binary. Build the variant you want last, or keep one source tree per variant.
+Every variant is built in the same `build` directory, and `forks/unsloth-*` used to be symlinks
+into it, so after building another variant an older `FORK=` name ran the newest binary. The
+script now copies the binaries (65 MB per variant) instead. A directory made by an earlier
+version of the script still holds symlinks until that variant is built again.
