@@ -260,9 +260,10 @@ and NVIDIA's FP4 QAD checkpoint. Measured on this machine against the fastest ll
 | tool-eval-bench, mean of three seeds | 92.7 (192.3 of 208 points) | 90.0 (186.7 of 208) |
 | Memory in use, start to ready | 94 GiB, ~45 s | 86 GiB, ~1 min |
 
-It is an option, not the default, for three reasons: the kernel logged one `NV_ERR_NO_MEMORY`
-message during about three hours of TensorFold runs (no request failed; the recipe's open issue #33, and
-on this machine that message is what preceded the 2026-09-01 stall); tool calling is about 3%
+It is an option, not the default, for three reasons: the kernel logged three `NV_ERR_NO_MEMORY`
+messages in about four and a half hours of TensorFold runs, each during a tool-eval-bench run and none
+during the llama.cpp runs of the same days (no request failed; the recipe's open issue #33, and on this
+machine that message is what preceded the 2026-09-01 stall); tool calling is about 3%
 lower, consistently on the same few scenarios; and the engine is a third-party tree that changes
 weekly. None of the llama.cpp-side work (GGUF quants, `patches/`, `NGRAM=1`, the lighter draft
 head) applies to it.
