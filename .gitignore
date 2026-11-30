@@ -4,6 +4,7 @@ models/
 llama.cpp/
 forks/
 vllm-dgx/
+tensorfold/
 
 # Server and build logs; benchmark results (runs/*.jsonl) are kept.
 *.log

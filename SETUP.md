@@ -23,7 +23,7 @@ Only for the optional paths:
 ```bash
 nvcc --version          # build-fork.sh (CUDA toolkit 13.0 here)
 uv --version            # the accuracy eval venv
-docker --version        # the vLLM path
+docker --version        # the vLLM and TensorFold paths
 docker run --rm --gpus all <image> nvidia-smi -L    # GPU visible inside a container
 ```
 
@@ -169,13 +169,35 @@ vllm-dgx/scripts/download-weights.sh                           # 126 GB, ~3 h
 ./stack.sh start vllm                                          # port 18300, ~14 min to load
 ```
 
+## Path C — TensorFold (optional, ~145 GB)
+
+Faster than llama.cpp at decode and four to six times faster at prefill on this machine, with
+the same accuracy and slightly weaker tool calling (README, "Optional backend: TensorFold";
+`OPTIMIZATION.md`, 2026-11-30). It needs Docker with the NVIDIA runtime and your user in the
+`docker` group.
+
+```bash
+./download-tensorfold.sh        # clones MiaAI-Lab's recipe into tensorfold/ at the measured commit,
+                                # builds its image (~25 min, 24.6 GB + the 24.3 GB base image)
+                                # and downloads NVIDIA's FP4 checkpoint (96 GiB) into models/hf-cache
+./stack.sh start tensorfold     # port 18400, ~1 min
+```
+
+The checkpoint goes to `models/hf-cache/` rather than `~/.cache/huggingface/` because other
+projects' containers often leave that tree owned by root, and the recipe downloads from inside a
+container running as your user. `TF_HF_CACHE=<dir>` moves it; `TF_RECIPE_REF=<commit>` fetches
+another recipe commit (unmeasured here). Both scripts are re-runnable: the recipe's
+`scripts/prepare.sh` skips a built image and a complete checkpoint and verifies the checkpoint
+again. `./stack.sh help` lists the settings `start tensorfold` takes.
+
 ## Operating rules (important)
 
 The 121.7 GiB of unified memory is shared by CPU and GPU. **Never run two backends at
 once, or one backend next to an Ollama that is holding a model** — that is what caused
 `NVRM NV_ERR_NO_MEMORY` → stall → watchdog kernel panic on 2026-09-01. `stack.sh`
 refuses to start when it detects either condition, or when less memory is available
-than the backend needs (95 GiB for llama.cpp, 118 GiB for vLLM). Do not bypass it.
+than the backend needs (95 GiB for llama.cpp, 118 GiB for vLLM, 107 GiB for TensorFold).
+Do not bypass it.
 
 ```bash
 ./stack.sh status        # check before anything
@@ -253,9 +275,10 @@ Three rules, learned the hard way (the three methodology defects are written up 
   by 14.6%, and by 263% with speculative decoding on.
 - **Token counts from `usage.completion_tokens`,** never from counting SSE chunks —
   vLLM packs several tokens into one chunk, which understated its decode rate by 2.6x.
-- **Cross-backend comparisons only through `bench-stream.py`.** `bench.sh`,
-  `bench-code.sh` and `bench-longctx.py` read llama.cpp's own server-side `timings`,
-  which are not defined the same way as vLLM's. Discard warm-up runs, drop failed ones.
+- **Cross-backend comparisons only through `bench-stream.py` or `bench-replay-stream.py`,**
+  which time on the client. `bench.sh`, `bench-code.sh`, `bench-longctx.py` and
+  `bench-replay.py` read llama.cpp's own server-side `timings`, which are not defined the
+  same way as vLLM's, and TensorFold has none. Discard warm-up runs, drop failed ones.
 
 `cache-ratio.py` answers the question `OPTIMIZATION.md` leaves open: what share of real
 calls is cold. It reads the llama-server log rather than a benchmark, reconstructs the
@@ -357,8 +380,9 @@ another machine*.
 
 ### Pi (https://pi.dev) — ready-made config
 
-[`pi-models.json`](pi-models.json) in this directory defines two providers
-(`qwen38-llamacpp` on 18080, `qwen38-vllm` on 18300). Copy or merge it into
+[`pi-models.json`](pi-models.json) in this directory defines three providers
+(`qwen38-llamacpp` on 18080, `qwen38-vllm` on 18300, `qwen38-tensorfold` on 18400; the last
+not yet exercised with Pi itself). Copy or merge it into
 `~/.pi/agent/models.json`, then pick the model with `/model`:
 
 ```bash

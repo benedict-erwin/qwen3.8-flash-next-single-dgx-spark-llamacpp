@@ -4,6 +4,7 @@
 #   ./stack.sh start llamacpp   # fork Unsloth + MTP, port 18080  (recommended)
 #   VISION=0 ./stack.sh start llamacpp   # text-only; by default images work once ./download-mmproj.sh ran
 #   ./stack.sh start vllm       # vLLM NVFP4 container, port 18300
+#   ./stack.sh start tensorfold # TensorFold NVFP4 container (MiaAI-Lab recipe), port 18400
 #   ./stack.sh start llamacpp --clock-cap   # same, with the GPU clock capped at 2200 MHz (sudo)
 #   ./stack.sh start llamacpp --model=NAME  # serve the GGUF named by MODEL_NAME=<path> in stack.local
 #   ./stack.sh stop
@@ -48,8 +49,11 @@ AUTH=(); [ -n "$API_KEY" ] && AUTH=(-H "Authorization: Bearer $API_KEY")
 LC_PORT=18080
 VL_PORT=18300
 VL_NAME=qwen38-flash
+TF_PORT="${TF_PORT:-18400}"
+TF_NAME=qwen38-flash-next-tf   # the recipe's CONTAINER_NAME
 NEED_LC=95      # GiB available required (88 resident + margin)
 NEED_VL=118     # vLLM claims ~112 GiB
+NEED_TF=107     # the recipe's own figure for a 262144-token window (its start.sh checks again)
 CAP_DEFAULT=2200  # MHz; the knee measured by agjs/gb10-clock-cap and tonyd2wild (see help)
 
 avail() { awk '/^MemAvailable:/{printf "%.0f",$2/1048576}' /proc/meminfo; }
@@ -59,7 +63,10 @@ used_gib() { awk '/^MemTotal:/{t=$2}/^MemFree:/{f=$2}/^Buffers:/{b=$2}/^Cached:/
 # Ollama spawns for its own models (other ports), so status reported "running" and
 # stop killed an Ollama worker while our server was not even up.
 lc_pid() { pgrep -f -- "^[^ ]*/llama-server .*--port $LC_PORT( |$)" | head -1; }
-vl_up()  { docker ps -q --filter "name=$VL_NAME" | grep -q .; }
+# Anchored: docker's name filter matches substrings, and "qwen38-flash" is a prefix of
+# the TensorFold container's name.
+vl_up()  { docker ps -q --filter "name=^${VL_NAME}\$" | grep -q .; }
+tf_up()  { docker ps -q --filter "name=^${TF_NAME}\$" | grep -q .; }
 
 ollama_models() {
   # `grep -c` already prints 0 and exits 1, so `|| echo 0` would emit a second
@@ -118,7 +125,7 @@ reset_clock_cap() {
 
 preflight() {
   local need=$1 a m
-  if [ -n "$(lc_pid)" ] || vl_up; then
+  if [ -n "$(lc_pid)" ] || vl_up || tf_up; then
     echo "!! another stack is still running -- run ./stack.sh stop first"; return 1
   fi
   m=$(ollama_models)
@@ -143,7 +150,7 @@ wait_ready() {
   return 1
 }
 
-usage() { echo "usage: $0 {start [llamacpp|vllm] [--clock-cap[=MHZ]] [--model=NAME] | stop [--clock-reset] | status | help}"; }
+usage() { echo "usage: $0 {start [llamacpp|vllm|tensorfold] [--clock-cap[=MHZ]] [--model=NAME] | stop [--clock-reset] | status | help}"; }
 
 # Model profiles: MODEL_<name>=<path> lines (stack.local or environment), picked with --model=<name>.
 model_profiles() { local v names=(); for v in $(compgen -v MODEL_); do names+=("${v#MODEL_}"); done; echo "${names[*]}"; }
@@ -156,11 +163,14 @@ help() {
 $(usage)
 
 Commands
-  start [llamacpp|vllm]  Start one backend (default llamacpp). Runs a preflight first and
-                         refuses when the other backend is up, when Ollama holds a model, or
-                         when less than 95 GiB (llamacpp) / 118 GiB (vllm) is available.
+  start [llamacpp|vllm|tensorfold]
+                         Start one backend (default llamacpp). Runs a preflight first and
+                         refuses when another backend is up, when Ollama holds a model, or
+                         when less than 95 GiB (llamacpp) / 118 GiB (vllm) / 107 GiB
+                         (tensorfold) is available.
                          Needs: the model files from download-parts.sh (+ download-mtp.sh),
-                         the fork from download-fork.sh; for vllm the vllm-dgx container.
+                         the fork from download-fork.sh; for vllm the vllm-dgx container;
+                         for tensorfold what download-tensorfold.sh sets up.
   stop                   Stop whichever backend is running and wait until memory is back.
   status                 Which backend is up and with which options, whether /metrics answers,
                          Ollama's loaded models, free memory, GPU clock.
@@ -201,6 +211,19 @@ Environment (start llamacpp; all optional, defaults are the measured profile)
                          turns on bearer auth; stack.sh presents it in its own health checks.
   LLAMA_ARG_N_PARALLEL=1 One slot: a strict one-request queue (see README).
 
+Environment (start tensorfold; README, "Optional backend: TensorFold")
+  TF_PORT=18400          Port (the recipe's own default is 8888).
+  PARALLEL=1             Requests decoded at once. 1 leaves a 16 GiB prompt cache for long
+                         multi-turn sessions; the recipe's default 5 leaves 3-5 GiB.
+  SERVED_NAME=qwen3.8-flash-next
+                         Model id in /v1/models, the same as llama.cpp's, so one client
+                         config fits both backends.
+  TF_HF_CACHE=<dir>      Where download-tensorfold.sh put the checkpoint (models/hf-cache).
+  Anything else the recipe's scripts/config.sh reads (CONTEXT, THINKING, VISION, KV_DTYPE,
+  TF_FLASHNEXT_*, ...) passes through from the environment or stack.local.
+  API_KEY is not applied to it: the recipe's start check sends no key. With API_KEY set,
+  stack.sh therefore refuses a HOST other than 127.0.0.1.
+
 Personal defaults      Put KEY=value lines in ./stack.local (gitignored, never committed)
                        and they apply to every start; an explicit environment variable
                        still wins. 'status' lists what the file contributed. Example:
@@ -219,7 +242,7 @@ cmd="${1:-status}"; shift 2>/dev/null || true
 BACKEND=""; CAP=""; RESET=0; PROFILE=""
 for arg in "$@"; do
   case "$arg" in
-    llamacpp|vllm)   BACKEND=$arg ;;
+    llamacpp|vllm|tensorfold) BACKEND=$arg ;;
     --clock-cap)     CAP=$CAP_DEFAULT ;;
     --clock-cap=*)   CAP=${arg#--clock-cap=}; check_clock_cap "$CAP" || exit 2 ;;
     --clock-reset)   RESET=1 ;;
@@ -278,13 +301,41 @@ start)
     else
       echo "!! not ready in time"; docker logs "$VL_NAME" 2>&1 | tail -15; exit 1
     fi ;;
+  tensorfold)
+    [ -x tensorfold/start.sh ] || { echo "!! tensorfold/ is missing -- run ./download-tensorfold.sh first (SETUP.md, Path C)"; exit 2; }
+    case "$HOST" in
+      127.0.0.1|localhost|::1) ;;
+      *) [ -n "$API_KEY" ] && { echo "!! HOST=$HOST with API_KEY set: TensorFold runs without a key here (the recipe's start check sends none), so stack.sh serves it on 127.0.0.1 only"; exit 2; } ;;
+    esac
+    preflight "$NEED_TF" || exit 1
+    [ -z "$CAP" ] || apply_clock_cap "$CAP" || exit 1
+    export HF_CACHE="${TF_HF_CACHE:-$PWD/models/hf-cache}"
+    # The recipe downloads inside its container with HF_HOME on HF_CACHE, where the usual
+    # token file is not; pass it as HF_TOKEN (needed only for gated additions, never printed).
+    if [ -z "${HF_TOKEN:-}" ] && [ -s "$HOME/.cache/huggingface/token" ]; then
+      HF_TOKEN=$(cat "$HOME/.cache/huggingface/token"); export HF_TOKEN
+    fi
+    echo ">> starting TensorFold (port $TF_PORT), ~1 min${API_KEY:+ (without API_KEY, 127.0.0.1 only)}"
+    # start.sh returns once the server answered a smoke test; the server keeps running in its container.
+    if (cd tensorfold && HOST="$HOST" PORT="$TF_PORT" PARALLEL="${PARALLEL:-1}" \
+          SERVED_NAME="${SERVED_NAME:-qwen3.8-flash-next}" ./start.sh) > runs/serve-tensorfold.log 2>&1; then
+      echo ">> READY  http://$HOST:$TF_PORT/v1  (used $(used_gib) GiB, available $(avail) GiB)"
+    else
+      echo "!! TensorFold did not come up; see runs/serve-tensorfold.log"
+      sed 's/\x1b\[[0-9;]*m//g' runs/serve-tensorfold.log | tail -15; exit 1
+    fi ;;
   esac ;;
 stop)
   [ -n "$CAP" ] && { echo "!! --clock-cap belongs to start"; exit 2; }
   [ -n "$PROFILE" ] && { echo "!! --model belongs to start"; exit 2; }
   p=$(lc_pid); [ -n "$p" ] && { kill "$p"; echo ">> llama-server ($p) stopped"; }
   vl_up && { docker rm -f "$VL_NAME" >/dev/null; echo ">> container $VL_NAME removed"; }
-  for _ in $(seq 1 40); do [ -z "$(lc_pid)" ] && ! vl_up && break; sleep 3; done
+  if tf_up; then
+    if [ -x tensorfold/stop.sh ]; then (cd tensorfold && PORT="$TF_PORT" ./stop.sh >/dev/null)
+    else docker stop -t 30 "$TF_NAME" >/dev/null; docker rm -f "$TF_NAME" >/dev/null; fi
+    echo ">> container $TF_NAME removed"
+  fi
+  for _ in $(seq 1 40); do [ -z "$(lc_pid)" ] && ! vl_up && ! tf_up && break; sleep 3; done
   sleep 2; echo ">> $(avail) GiB available now"
   if [ "$RESET" = 1 ]; then reset_clock_cap; fi ;;
 status)
@@ -310,6 +361,15 @@ status)
     echo "llama.cpp : stopped"
   fi
   if vl_up; then echo "vLLM      : running (port $VL_PORT)"; else echo "vLLM      : stopped"; fi
+  if tf_up; then
+    echo "TensorFold: running (port $TF_PORT)"
+    # The served folder (a snapshot, or a view the recipe builds over one) and the window settings.
+    tc=$(docker inspect -f '{{range .Config.Cmd}}{{.}} {{end}}' "$TF_NAME" 2>/dev/null)
+    ck=$(echo "$tc" | sed -n 's/.* serve \([^ ]*\).*/\1/p')
+    [ -n "$ck" ] && echo "checkpoint: ${ck##*/}"
+    echo "options   : $(echo "$tc" | grep -oE -- '--(context|parallel|kv-cache) [^ ]+' | tr '\n' ' ')"
+  elif [ -d tensorfold ]; then echo "TensorFold: stopped"
+  fi
   echo "Ollama    : $(ollama_models) model(s) loaded"
   echo "memory    : $(avail) GiB available of 121"
   echo "GPU       : $(gpu_line)"

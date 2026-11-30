@@ -6,7 +6,9 @@ coding agent at it.
 
 Two backends were benchmarked head to head. **llama.cpp + MTP wins** for this
 workload; vLLM is kept as an option. Numbers, method and the paths that failed are
-in [`OPTIMIZATION.md`](OPTIMIZATION.md).
+in [`OPTIMIZATION.md`](OPTIMIZATION.md). A third backend, TensorFold through
+MiaAI-Lab's recipe, measured faster than both in 2026-11 and is available as an
+option too ([below](#optional-backend-tensorfold)); llama.cpp stays the default.
 
 | Backend | TTFT (10.9k prompt) | Decode | RAM | Start |
 |---|---|---|---|---|
@@ -240,6 +242,49 @@ ggml-org/llama.cpp#28286, open as of 2026-09-06; it cost a point of GSM8K in the
 run). For a single user that only matters if several agents talk to the server at once;
 `LLAMA_ARG_N_PARALLEL=1 ./stack.sh start llamacpp` turns it into a one-request queue.
 
+## Optional backend: TensorFold
+
+[TensorFold](https://github.com/ashhart/TensorFold) is an inference engine with its own CUDA path
+for this model family, served here through
+[MiaAI-Lab's recipe](https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold)
+and NVIDIA's FP4 QAD checkpoint. Measured on this machine against the fastest llama.cpp profile
+(`OPTIMIZATION.md`, 2026-11-30, where every row has its source):
+
+| | llama.cpp (patched build, local profile) | TensorFold |
+|---|---|---|
+| Decode, `bench-stream.py`, ~11k-token prompts (median) | 38.7 tok/s | **55.2 tok/s** |
+| Decode over a 16-turn agent conversation to ~160k tokens, thinking on / off | 29.2 / 36.5 tok/s | **52.1 / 70.4 tok/s** |
+| First token of a turn adding ~10k tokens to a cached conversation (median) | 28.6 s | **4.5 s** |
+| Cold prefill of ~112k tokens | 314 s | **49 s** |
+| GSM8K 300 / HumanEval+ plus / GSM8K behind a 30k prefix | 97.3% / 93.9% / 98% | 97.3% / 94.5% / 98% |
+| tool-eval-bench, mean of three seeds | 92.7 (192.3 of 208 points) | 90.0 (186.7 of 208) |
+| Memory in use, start to ready | 94 GiB, ~45 s | 86 GiB, ~1 min |
+
+It is an option, not the default, for three reasons: the kernel logged one `NV_ERR_NO_MEMORY`
+message during about three hours of TensorFold runs (no request failed; the recipe's open issue #33, and
+on this machine that message is what preceded the 2026-09-01 stall); tool calling is about 3%
+lower, consistently on the same few scenarios; and the engine is a third-party tree that changes
+weekly. None of the llama.cpp-side work (GGUF quants, `patches/`, `NGRAM=1`, the lighter draft
+head) applies to it.
+
+```bash
+./download-tensorfold.sh       # recipe at the measured commit, ~25 min image build, 96 GiB checkpoint
+./stack.sh start tensorfold    # port 18400, ~1 min; the same preflight as the other backends
+./stack.sh status
+./stack.sh stop
+```
+
+`stack.sh` runs it with one request at a time (`PARALLEL=1`, which leaves a 16 GiB prompt cache
+for long sessions; the recipe's default 5 leaves 3–5 GiB) and serves it under the same model id
+as llama.cpp, `qwen3.8-flash-next`, so a client config only changes the port. Any other setting
+of the recipe's `scripts/config.sh` passes through from the environment or `stack.local`
+(`./stack.sh help`). Two differences a client can hit: `presence_penalty` or
+`frequency_penalty` other than 0 is refused with HTTP 400, and a JSON-schema `response_format`
+sent together with `tools` on a turn that needs the tool makes the model answer in JSON instead
+of calling it. With `API_KEY` set, TensorFold runs without a key and only on 127.0.0.1 (the
+recipe's start-up check sends none), so reach it from another machine through a tunnel such as
+`ssh -L 18400:127.0.0.1:18400`, not with `HOST=tailscale`.
+
 ## Images
 
 The model is a vision-language model and the llama.cpp path serves images too: the
@@ -284,7 +329,7 @@ works. Verified against the running server: `/v1/models`, `/v1/chat/completions`
 `/v1/completions`, SSE streaming and tool calling.
 
 ```
-base URL : http://127.0.0.1:18080/v1      # vLLM: 18300
+base URL : http://127.0.0.1:18080/v1      # vLLM: 18300, TensorFold: 18400
 API key  : anything (not checked)
 model    : qwen3.8-flash-next
 ```
@@ -418,8 +463,9 @@ install Node first (nvm, apt, or your preference), then:
 npm install -g @earendil-works/pi-coding-agent   # provides the `pi` binary
 ```
 
-**2. Install the provider config.** It defines two providers, `qwen38-llamacpp`
-(port 18080) and `qwen38-vllm` (port 18300):
+**2. Install the provider config.** It defines three providers, `qwen38-llamacpp`
+(port 18080), `qwen38-vllm` (port 18300) and `qwen38-tensorfold` (port 18400; not yet
+exercised with Pi itself):
 
 ```bash
 mkdir -p ~/.pi/agent
@@ -570,19 +616,21 @@ server library.
 
 | Script | Purpose |
 |---|---|
-| `stack.sh` | start / stop / status / help for either backend, with a memory preflight; `--clock-cap` for a lower-power GPU clock; `--model=NAME` for a named GGUF from `stack.local` |
+| `stack.sh` | start / stop / status / help for any one backend, with a memory preflight; `--clock-cap` for a lower-power GPU clock; `--model=NAME` for a named GGUF from `stack.local` |
 | `serve.sh` | launches llama-server directly (`--mtp`, `--nmax`, `--pmin`, `--vision`, `--ngram-mod` (combines with `--mtp`), `--mmap`, `CTX=`, `BUILD=`, `FORK=`, `UBATCH=`, `MODEL=`, `MTP_MODEL=`, `METRICS=`) |
 | `download-parts.sh` | main GGUF, 104 GiB |
 | `download-mtp.sh` | MTP draft head, 3.85 GiB |
 | `requant-mtp-head.sh` | optional lighter draft head: the MTP head's own `output.weight` at Q4_K, seconds, no download; use with `MTP_MODEL=` |
 | `download-mmproj.sh` | vision projector, 0.85 GiB — enables images |
 | `download-fork.sh` | Unsloth llama.cpp prebuilt — required for MTP (`TAG=` for another release) |
+| `download-tensorfold.sh` | optional TensorFold backend: MiaAI-Lab's recipe at the measured commit, its Docker image, NVIDIA's FP4 checkpoint (96 GiB) |
 | `build-fork.sh` | rebuild that prebuilt's exact composition from source with the one-line MMQ crash fix; `QSA_GATHER=1` adds the long-context gather patch, `HC_FUSE=1` the hyper-connection kernel fusions, the deterministic top-k and the decode GEMV prefetch (`patches/`) |
 | `bench.sh` | short-prompt decode/prefill benchmark against llama.cpp; superseded by `bench-stream.py` |
 | `bench-code.sh` | coding-shaped benchmark against llama.cpp |
 | `bench-stream.py` | streaming benchmark; the only one valid for comparing across backends |
 | `bench-chat.py` | decode rate on prose and thinking prompts through chat completions (llama.cpp) |
 | `bench-replay.py` | a recorded 16-turn coding-agent conversation replayed byte-identically, for A/B runs of server settings (llama.cpp) |
+| `bench-replay-stream.py` | the same conversation streamed and timed on the client, valid across backends; `CH=36000` grows it to ~160k tokens, `THINK=1`/`0` keeps thinking constant, `--cold` for never-seen prompts |
 | `bench-tools.sh` | tool calling: tool-eval-bench (installed separately, see the script header) and `bench-agent-replay.py`, results under `runs/tooleval-<label>/` and `runs/agent-replay-<label>/` |
 | `bench-agent-replay.py` | a coding-agent session driven by the model's own tool calls: first token, decode, cold-prefill probes and tool-call validity per turn as the context grows |
 | `bench-schema-tools.py` | does `response_format` + `tools` work: schema alone, with tools, after a tool result, streaming, thinking on and off |
@@ -600,6 +648,11 @@ server library.
   build it yourself" approach is what `build-fork.sh` copies to llama.cpp, its
   reduced-vocabulary drafting is the decode idea noted in `OPTIMIZATION.md`, and the
   greedy-non-determinism report in its issue tracker prompted the same test here.
+- [MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold](https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold)
+  — the TensorFold recipe that `download-tensorfold.sh` fetches and `stack.sh start tensorfold`
+  runs unchanged; [TensorFold](https://github.com/ashhart/TensorFold) by Ash Hart and its
+  contributors, with the CUDA serving path by Jürgen Schmied (TensorFold PR #443); NVIDIA for the
+  FP4 QAD checkpoint it serves.
 - [unslothai/llama.cpp](https://github.com/unslothai/llama.cpp) — the fork, its prebuilts,
   the MTP draft head and the GGUF quants this recipe runs on; `patches/compose-mix.py`
   reproduces its release composition with its own `additive_merge.py`.
