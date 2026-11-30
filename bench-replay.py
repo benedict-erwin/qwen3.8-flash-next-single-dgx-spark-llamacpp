@@ -8,6 +8,14 @@ context grows to ~80k tokens. The first run records the assistant replies into t
 later runs replay that exact history, so every configuration sees byte-identical prompts.
 Decode rate, draft counts and prefill come from llama-server's own `timings`.
 
+Read the per-turn prefill with care: alternating thinking changes the rendered history at
+every turn, so a turn never extends the previous one and llama-server resumes from its host
+prompt cache instead, usually the state of two turns back. Each turn therefore prefills about
+two turns of new text, and beyond ~110k tokens (states larger than half of --cache-ram) it
+prefills the whole conversation. Decode figures are unaffected. For first-token times that a
+real session would see, use bench-replay-stream.py with THINK=1 or THINK=0
+(OPTIMIZATION.md, 2026-11-30).
+
 usage: API_KEY=... bench-replay.py <port> <label> <out.jsonl> <transcript.json>
 Needs the upstream checkout in ./llama.cpp (SETUP.md) for the excerpts."""
 import sys, os, json, time, hashlib, urllib.request

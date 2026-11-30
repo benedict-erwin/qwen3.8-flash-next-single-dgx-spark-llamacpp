@@ -1,0 +1,7 @@
+  │ [tensorfold] chat template: the checkpoint's
+  │ [tensorfold] open-file limit raised: soft 1024 -> 524288
+  │ [tensorfold] CUDA sm_121 device 0 (NVIDIA GB10, memory shared with the host): model 77.45 GiB; 1 stream at once, 4.93 GiB each at a 262144-token window (fp8 caches), of 26.9 GiB left after a 9.0 GiB reserve; prompts in passes of up to 8192 rows, a 16.0 GiB prompt cache; own glue kernels
+  │ [tensorfold] profile: stable; registered overrides: none
+  │ [tensorfold] serving Qwen3.8-Flash-Next at http://127.0.0.1:18400/v1 (sampling: temperature 1.0, top_k 20, top_p 0.95; drafts: MTP + copies; context: 262144; loaded in 42.9s)
+  │ [tensorfold] thinking on (the chat template's default): replies reason in reasoning_content before the answer in content, and max_tokens counts both. --no-thinking turns it off; a request can send chat_template_kwargs {"enable_thinking": false}
+  ✔ Qwen3.8-Flash-Next is now LIVE! on port 18400

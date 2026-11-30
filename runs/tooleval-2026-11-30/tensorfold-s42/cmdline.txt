@@ -1,0 +1,1 @@
+tool-eval-bench run --hardmode --seed 42 --temperature 1.0 --timeout 900 --parallel 1 --base-url http://127.0.0.1:18400 --model Qwen3.8-Flash-Next --backend tensorfold --no-live --json-file result.json   (tool-eval-bench 6271509698a3)

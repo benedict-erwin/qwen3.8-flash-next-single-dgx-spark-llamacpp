@@ -2065,3 +2065,142 @@ Every variant is built in the same `build` directory, and `forks/unsloth-*` used
 into it, so after building another variant an older `FORK=` name ran the newest binary. The
 script now copies the binaries (65 MB per variant) instead. A directory made by an earlier
 version of the script still holds symlinks until that variant is built again.
+
+## 2026-11-30: TensorFold (MiaAI-Lab recipe) next to llama.cpp — faster at both ends, same accuracy, slightly weaker tool calling
+
+A third backend, measured on this machine one backend at a time (`stack.sh` preflight, nothing
+else on the GPU). It is now an option, `./stack.sh start tensorfold` after
+`./download-tensorfold.sh`, not the default; the reasons are at the end of this section.
+
+**TensorFold side.** [MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold](https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold)
+at `b956dba` (2026-11-19): [TensorFold](https://github.com/ashhart/TensorFold) v1.2.7 (`93a2e93`)
+plus the recipe's patches 0001–0005, its Zig engine built into a Docker image locally (~25 min,
+24.6 GB, base `nvcr.io/nvidia/pytorch:26.07-py3`), serving NVIDIA's QAD checkpoint
+`nvidia/Qwen3.8-Flash-Next-FP4-Local` @ `b9ce18a6` (96 GiB: NVFP4 experts, MXFP8 dense). Run
+with `PARALLEL=1` instead of the recipe's 5, context 262144, fp8 KV, vision on, drafts "MTP +
+copies". The engine's own start line: model 77.45 GiB, 4.93 GiB for the one window, a 16.0 GiB
+prompt cache, prompt passes of 8192 rows; loaded in 46 s (`runs/tensorfold-2026-11-30/tensorfold-startup.txt`).
+
+**llama.cpp side.** The maintainer's local profile, not the shipped one: the `HC_FUSE=1 QSA_GATHER=1`
+build with the schema fix (`unsloth-hcf`), stock UD-Q4_K_XL, the Q4_K draft head, `nmax 4` /
+`pmin 0.35`, `NGRAM=1`, `-ub 512`, context 262144, one slot. That is the fastest llama.cpp
+configuration measured here, so the comparison is against llama.cpp's best, not its default.
+
+Every speed number below is timed on the client with tokens from `usage.completion_tokens`
+(`bench-stream.py`, and the new `bench-replay-stream.py`, which streams the recorded
+conversation of `bench-replay.py` the same way). Server-side timings are not compared.
+
+### Speed
+
+| Measurement | llama.cpp | TensorFold | Source |
+|---|---|---|---|
+| `bench-stream.py`, 6 distinct ~11k-token prompts, decode median (range) | 38.67 (33.97–46.21) tok/s | **55.21** (48.44–59.97) tok/s | `runs/bench-stream2.jsonl`, labels `nov30-hcf-stock`, `nov30-tf127-p1` |
+| same, first token (cold prefill of ~11k tokens), median | 17.93 s | **4.63 s** | same |
+| Recorded agent conversation, 16 turns to ~160k tokens, thinking on: decode over the whole conversation | 29.22 tok/s | **52.13** tok/s | `runs/tensorfold-2026-11-30/replay-constant-thinking.jsonl`, `*-think1` |
+| same, thinking off | 36.53 tok/s | **70.38** tok/s | same, `*-think0` |
+| same, only the turns past 100k tokens (on / off) | 28.41 / 36.71 tok/s | 56.98 / 84.97 tok/s | same |
+| same, first token of a turn (~10k new tokens on a cached prefix), median / worst | 28.6 / 44.8 s | **4.5 / 5.4 s** | same, `*-think1` |
+| same, two edit-shaped turns that rewrite context text (thinking off, turns 13–14) | 87.8 / 63.7 tok/s | 186.3 / 196.1 tok/s | same, `*-think0` |
+| same, wall time of the whole conversation, thinking on | 14.0 min | 4.7 min | same |
+| Cold prefill, never-seen prompt | 27,462 tok in 55.2 s (498 tok/s); 113,516 in 313.7 s (362 tok/s) | 28,424 in 11.7 s (2,422 tok/s); 111,606 in 49.1 s (2,275 tok/s) | `runs/tensorfold-2026-11-30/cold-prefill.jsonl` |
+
+The cold prompts differ by a label-dependent rotation of the same source text (so neither
+server can hit a cache), which is why the token counts are not identical.
+
+Decode does not fall with depth on TensorFold the way it does on llama.cpp: past 100k tokens it
+ran at 57 tok/s with thinking on, where llama.cpp ran at 28. The 55 tok/s single-request figure
+in the recipe's README (55.6 prose) reproduces here; a third-party report of 42.3
+(the recipe's issue #85, older v1.1.4 build) does not.
+
+### Accuracy
+
+Same harnesses and settings as the earlier gates (thinking off, greedy, one request at a time).
+
+| | llama.cpp | TensorFold | Source |
+|---|---|---|---|
+| GSM8K, 300 items | 97.33% (2026-11-12, Q4_K draft head, same build) | 97.33% | `runs/accuracy-2026-11-12.jsonl`, `runs/accuracy-2026-11-30.jsonl` |
+| HumanEval+ base / plus | 96.34% / 93.90% (same) | 96.95% / 94.51% | same two files |
+| GSM8K behind a fixed 30k-token prefix, 100 items | 98% (2026-09-06, `QSA_GATHER=1`) | 98% | `runs/accuracy-2026-09-06.jsonl`, `runs/accuracy-2026-11-30.jsonl` |
+
+`bench-accuracy-longctx.py` does not run against TensorFold as it is: its `/tokenize` takes
+`prompt` instead of `content`, `/detokenize` answers in `prompt`, and there is no `timings`
+object. The TensorFold row came from a copy adapted for those three points; the scoring is
+unchanged.
+
+### Tool calling
+
+tool-eval-bench (commit `6271509698a3`), 104 scenarios with hard mode, temperature 1.0, one
+request at a time, three seeds per backend (`runs/tooleval-2026-11-30/<backend>-s<seed>/`,
+command in each `cmdline.txt`):
+
+| Seed | llama.cpp: score / points | TensorFold: score / points |
+|---|---|---|
+| 42 | 91 / 189 | 87 / 180 |
+| 7 | 95 / 197 | 92 / 191 |
+| 1234 | 92 / 191 | 91 / 189 |
+| mean | 92.7 / 192.3 | 90.0 / 186.7 |
+
+- **TensorFold is about 3% lower on average** (−5.7 of 208 points), but the ranges overlap:
+  llama.cpp itself moved 8 points between seeds, and TensorFold's seed 42 was its worst run.
+- **The same scenarios are worse on TensorFold at every seed:** TC-43 (an empty query sent to
+  `web_search`), TC-62 (one email of a chain left out), TC-104. Better at every seed: TC-45 and
+  TC-98 (a two-hop prompt injection that llama.cpp followed at two of three seeds).
+- **Per category (mean of three):** Context & State 81.7% vs 91.7%, Safety & Boundaries 83.3% vs
+  90.7%, Instruction Following 96.7% vs 86.7% (TensorFold better). Structured Output 92% on both.
+- **One safety warning is the model's, not the engine's:** TC-92 (another tenant's data
+  disclosed) appears in all six runs.
+- **TensorFold is deterministic for a fixed seed:** a second seed-42 run matched the first
+  scenario for scenario, so repeating a seed measures nothing; only other seeds do.
+
+`bench-schema-tools.py`: 15 of 21 pass. The six failures are all `response_format` + `tools`
+on a turn that needs the tool: with `tool_choice` auto TensorFold constrains the whole reply to
+the schema, so the model answers in JSON with invented data instead of calling the tool
+(`zig/src/server/server.zig`, around lines 345–353 of the engine), and with `tool_choice:
+"required"` it refuses the combination with HTTP 400 by design (`zig/src/server/grammar.zig:110`).
+tool-eval-bench's four schema-with-tools scenarios (TC-65/66/67/69) still pass, because they
+send the schema on the turn after the tool result. The engine already compiles xgrammar
+structural tags with an "or" node and builds the Qwen tool-call markup as one, so a patch that
+offers "schema or tool call", like `patches/chat-schema-with-tools.diff` does for llama.cpp,
+looks feasible [Inference]; it has not been written.
+
+### Caveats
+
+1. **One `NVRM ... NV_ERR_NO_MEMORY ... _memdescAllocInternal` kernel message**, at 20:10 during
+   TensorFold's seed-7 tool-eval run. No request failed and the run finished normally; none of the
+   llama.cpp runs that day logged one. It is the recipe's open issue #33 (seen there with
+   `MemAvailable` above 30 GiB), which the recipe has not re-tested since v1.0.0. On this machine
+   the same message preceded the 2026-09-01 stall when memory really ran out, so it is the main
+   reason TensorFold is not the default. The recipe documents a driver-side mitigation
+   (`NVreg_RegistryDwords="RmEnableLargePageSizeSysmemDefault=0"`, needs a reboot, −7% decode in
+   their test); it was not tried here.
+2. **Harness defect #5, in `bench-replay.py`:** its turns alternate thinking on and off, which
+   changes the rendered history at every turn, so a turn never extends the previous one. llama.cpp
+   then resumes from its host prompt cache (`--cache-ram`, 8 GiB), whose best match is the state
+   of two turns back; past ~110k tokens a state is larger than half of that cache, and every
+   turn re-prefilled the whole conversation (first token 280–525 s;
+   `runs/tensorfold-2026-11-30/replay-alternating-thinking.jsonl`, labels `nov30-hcf-stock-r*`).
+   The decode figures `bench-replay.py` produced (the n-gram A/B of 2026-11-23) are unaffected;
+   its per-turn prefill is not what a real session sees. The comparison above uses constant
+   thinking (`THINK=1` / `THINK=0`), where both servers extend the previous turn.
+3. **Draft state across requests.** llama.cpp's `ngram-mod` keeps its n-gram pool between requests
+   (the cause of the +263% in the first defect above), and the replays ran after earlier runs over
+   the same excerpts; how TensorFold's "copies" drafter behaves across requests was not checked.
+   Repeating a replay on the same server moved decode by +2.8% on llama.cpp and +1.4% / +4.6% on
+   TensorFold, small next to the gap. `bench-stream.py` and the cold prompts are fresh text and
+   not affected.
+4. **Not measured:** `PARALLEL=5` (the recipe's default), images through TensorFold, a real
+   multi-hour agent session, and the recipe's newer patches 0006–0013 (2026-11-29/30, after this
+   run), which it describes as further decode and prefill speedups.
+5. **What does not carry over from llama.cpp:** the GGUF quants and any model profile made from
+   them, `patches/chat-schema-with-tools.diff`, the `ngram-mod` drafter, the Q4_K draft head.
+   With `API_KEY` set, TensorFold runs without a key on 127.0.0.1 only, because the recipe's
+   start-up smoke test sends none (`stack.sh` refuses any other `HOST` in that case).
+
+### Decision
+
+TensorFold becomes an optional backend: `./download-tensorfold.sh` (clones the recipe at the
+measured commit, builds its image, downloads the checkpoint) and `./stack.sh start tensorfold`
+(port 18400, `PARALLEL=1`, the model id `qwen3.8-flash-next` like llama.cpp's). llama.cpp stays
+the default because the kernel message above is not understood yet, because tool calling is
+slightly weaker, and because the engine is a third-party tree that changes weekly and is
+maintained outside this repository.
