@@ -2165,12 +2165,14 @@ looks feasible [Inference]; it has not been written.
 
 ### Caveats
 
-1. **`NVRM ... NV_ERR_NO_MEMORY ... _memdescAllocInternal` kernel messages:** one at 20:10 during
-   TensorFold's seed-7 tool-eval run, and two more (2026-12-01 00:26 and 00:28) during a later
-   tool-eval run on the same engine, about four and a half hours of TensorFold use in all. No
-   request failed and every run finished normally; none of the three llama.cpp tool-eval runs
-   logged one. The many short multi-turn requests of tool-eval-bench, which keep creating and
-   dropping prompt states, look like the trigger [Inference]. It is the recipe's open issue #33 (seen there with
+1. **`NVRM ... NV_ERR_NO_MEMORY ... _memdescAllocInternal` kernel messages:** eight in about six
+   hours of TensorFold use. One at 20:10 during TensorFold's seed-7 tool-eval run, two (2026-12-01
+   00:26 and 00:28) during a later tool-eval run on the same engine, four (01:53, 01:55, 02:00,
+   02:03) during a third, and one (01:37) at the moment an accuracy run on the same engine moved
+   from GSM8K to HumanEval+. No request failed and every run finished normally; none of the
+   llama.cpp runs of those days, its three tool-eval runs included, logged one. The many short
+   multi-turn requests of tool-eval-bench, which keep creating and dropping prompt states, look
+   like the main trigger [Inference], though not the only one. It is the recipe's open issue #33 (seen there with
    `MemAvailable` above 30 GiB), which the recipe has not re-tested since v1.0.0. On this machine
    the same message preceded the 2026-09-01 stall when memory really ran out, so it is the main
    reason TensorFold is not the default. The recipe documents a driver-side mitigation
