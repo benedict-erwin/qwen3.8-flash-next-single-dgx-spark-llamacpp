@@ -18,7 +18,7 @@ set -uo pipefail
 cd "$(dirname "$0")"
 
 REPO=https://github.com/MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold.git
-REF="${TF_RECIPE_REF:-b956dba8a468f1cf376d60bbbd9b9ed51ff2f0a9}"   # 2026-11-19, TensorFold v1.2.7 + patches 0001-0005
+REF="${TF_RECIPE_REF:-4238157bcddc62d38cdab876be2eea94c8cca8aa}"   # 2026-11-30, TensorFold v1.2.7 + patches 0001-0013
 DIR=tensorfold
 
 command -v docker >/dev/null || { echo "docker is not installed (SETUP.md, Path C)" >&2; exit 1; }
