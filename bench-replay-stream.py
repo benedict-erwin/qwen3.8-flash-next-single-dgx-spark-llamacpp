@@ -95,7 +95,7 @@ def stream(port, model, msgs, think, max_tokens):
             ch = (d.get("choices") or [{}])[0]
             if ch.get("finish_reason"): finish = ch["finish_reason"]
             dl = ch.get("delta") or {}
-            a, b = dl.get("content") or "", dl.get("reasoning_content") or ""
+            a, b = dl.get("content") or "", dl.get("reasoning_content") or dl.get("reasoning") or ""  # vLLM 0.33: "reasoning"
             if a or b:
                 if ttft is None: ttft = time.perf_counter() - t0
                 chunks += 1; text.append(a); reason.append(b)

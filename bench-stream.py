@@ -92,7 +92,7 @@ def run(i):
             ch = (d.get("choices") or [{}])[0]
             if ch.get("finish_reason"): finish = ch["finish_reason"]
             dl = ch.get("delta") or {}
-            txt = ch.get("text", "") or (dl.get("content") or "") + (dl.get("reasoning_content") or "")
+            txt = ch.get("text", "") or (dl.get("content") or "") + (dl.get("reasoning_content") or dl.get("reasoning") or "")
             if txt:
                 if ttft is None: ttft = time.perf_counter() - t0
                 n += 1; chars += len(txt)
