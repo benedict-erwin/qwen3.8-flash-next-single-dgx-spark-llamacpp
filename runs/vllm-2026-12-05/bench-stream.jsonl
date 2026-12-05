@@ -1,0 +1,12 @@
+{"label": "vl033-default", "run": 2, "src": "llama.cpp/src/llama-kv-cache.cpp", "ttft_s": 4.23, "total_s": 10.27, "chunks": 100, "tokens": 256, "chars": 995, "finish": "length", "decode_tps": 42.22, "api": "chat"}
+{"label": "vl033-default", "run": 3, "src": "llama.cpp/common/arg.cpp", "ttft_s": 3.63, "total_s": 9.43, "chunks": 96, "tokens": 256, "chars": 1109, "finish": "length", "decode_tps": 44.01, "api": "chat"}
+{"label": "vl033-default", "run": 4, "src": "llama.cpp/src/llama-sampler.cpp", "ttft_s": 3.78, "total_s": 10.0, "chunks": 103, "tokens": 256, "chars": 1131, "finish": "length", "decode_tps": 41.02, "api": "chat"}
+{"label": "vl033-default", "run": 5, "src": "llama.cpp/src/llama-context.cpp", "ttft_s": 3.77, "total_s": 9.68, "chunks": 85, "tokens": 256, "chars": 859, "finish": "length", "decode_tps": 43.14, "api": "chat"}
+{"label": "vl033-default", "run": 6, "src": "llama.cpp/src/llama-graph.cpp", "ttft_s": 4.13, "total_s": 10.44, "chunks": 104, "tokens": 256, "chars": 1066, "finish": "length", "decode_tps": 40.45, "api": "chat"}
+{"label": "vl033-default", "run": 7, "src": "llama.cpp/src/llama-model.cpp", "ttft_s": 3.59, "total_s": 9.77, "chunks": 91, "tokens": 256, "chars": 1040, "finish": "length", "decode_tps": 41.29, "api": "chat"}
+{"label": "vl033-pcs", "run": 2, "src": "llama.cpp/src/llama-kv-cache.cpp", "ttft_s": 4.16, "total_s": 9.27, "chunks": 84, "tokens": 256, "chars": 866, "finish": "length", "decode_tps": 49.95, "api": "chat"}
+{"label": "vl033-pcs", "run": 3, "src": "llama.cpp/common/arg.cpp", "ttft_s": 3.58, "total_s": 9.49, "chunks": 97, "tokens": 256, "chars": 1216, "finish": "length", "decode_tps": 43.16, "api": "chat"}
+{"label": "vl033-pcs", "run": 4, "src": "llama.cpp/src/llama-sampler.cpp", "ttft_s": 3.98, "total_s": 10.12, "chunks": 100, "tokens": 256, "chars": 1116, "finish": "length", "decode_tps": 41.54, "api": "chat"}
+{"label": "vl033-pcs", "run": 5, "src": "llama.cpp/src/llama-context.cpp", "ttft_s": 3.86, "total_s": 9.82, "chunks": 98, "tokens": 256, "chars": 980, "finish": "length", "decode_tps": 42.82, "api": "chat"}
+{"label": "vl033-pcs", "run": 6, "src": "llama.cpp/src/llama-graph.cpp", "ttft_s": 4.23, "total_s": 10.59, "chunks": 105, "tokens": 256, "chars": 1081, "finish": "length", "decode_tps": 40.11, "api": "chat"}
+{"label": "vl033-pcs", "run": 7, "src": "llama.cpp/src/llama-model.cpp", "ttft_s": 3.63, "total_s": 9.6, "chunks": 98, "tokens": 256, "chars": 1097, "finish": "length", "decode_tps": 42.68, "api": "chat"}

@@ -1,0 +1,6 @@
+{"label": "tf127r13", "run": 2, "src": "llama.cpp/src/llama-kv-cache.cpp", "ttft_s": 4.54, "total_s": 8.56, "chunks": 71, "tokens": 256, "chars": 874, "finish": "length", "decode_tps": 63.45, "api": "chat"}
+{"label": "tf127r13", "run": 3, "src": "llama.cpp/common/arg.cpp", "ttft_s": 4.04, "total_s": 7.97, "chunks": 70, "tokens": 256, "chars": 978, "finish": "length", "decode_tps": 64.86, "api": "chat"}
+{"label": "tf127r13", "run": 4, "src": "llama.cpp/src/llama-sampler.cpp", "ttft_s": 4.44, "total_s": 9.2, "chunks": 83, "tokens": 256, "chars": 1110, "finish": "length", "decode_tps": 53.62, "api": "chat"}
+{"label": "tf127r13", "run": 5, "src": "llama.cpp/src/llama-context.cpp", "ttft_s": 4.49, "total_s": 9.24, "chunks": 86, "tokens": 256, "chars": 1105, "finish": "length", "decode_tps": 53.69, "api": "chat"}
+{"label": "tf127r13", "run": 6, "src": "llama.cpp/src/llama-graph.cpp", "ttft_s": 4.96, "total_s": 8.85, "chunks": 68, "tokens": 256, "chars": 934, "finish": "length", "decode_tps": 65.56, "api": "chat"}
+{"label": "tf127r13", "run": 7, "src": "llama.cpp/src/llama-model.cpp", "ttft_s": 4.21, "total_s": 8.61, "chunks": 76, "tokens": 256, "chars": 1034, "finish": "length", "decode_tps": 57.98, "api": "chat"}

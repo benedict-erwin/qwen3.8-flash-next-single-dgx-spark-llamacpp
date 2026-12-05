@@ -1,0 +1,2 @@
+{"prompt_tokens": 28886, "cached_tokens": 2, "completion_tokens": 116, "finish": "stop", "ttft_s": 11.114, "total_s": 13.7, "decode_tps": 44.41, "chunks": 52, "label": "tf127r13", "kind": "cold", "chars": 100000, "prefill_tps_ttft": 2598.9}
+{"prompt_tokens": 113115, "cached_tokens": 2, "completion_tokens": 114, "finish": "stop", "ttft_s": 46.714, "total_s": 49.32, "decode_tps": 43.44, "chunks": 48, "label": "tf127r13", "kind": "cold", "chars": 430000, "prefill_tps_ttft": 2421.4}

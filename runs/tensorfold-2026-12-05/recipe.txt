@@ -1,0 +1,13 @@
+TensorFold through MiaAI-Lab/Qwen3.8-Flash-Next-Single-DGX-Spark-TensorFold, measured 2026-12-04/05.
+
+recipe        4238157bcddc (2026-11-30): TensorFold v1.2.7 (93a2e93) + the recipe's patches 0001-0013
+checkpoint    nvidia/Qwen3.8-Flash-Next-FP4-Local (as in runs/tensorfold-2026-11-30)
+settings      PARALLEL=1, context 262144, fp8 KV, drafts "MTP + copies" (./stack.sh start tensorfold)
+start line    model 77.82 GiB; 1 stream at once, 4.93 GiB each at a 262144-token window (fp8 caches), of 25.1 GiB
+              left after a 9.0 GiB reserve; prompts in passes of up to 8192 rows, a 16.0 GiB prompt cache;
+              loaded in 42.2 s
+
+files         bench-stream.jsonl, cold-prefill.jsonl, replay-constant-thinking.jsonl (label tf127r13*): same
+              harnesses and prompts as runs/tensorfold-2026-11-30 and runs/vllm-2026-12-05
+              humaneval-identical.txt  HumanEval+ solutions of this build vs the b956dba build of 2026-11-30
+              ../accuracy-2026-12-05.jsonl (tf127r13), ../tooleval-2026-12-05/tensorfold-s42/

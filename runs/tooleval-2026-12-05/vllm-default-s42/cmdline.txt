@@ -1,0 +1,1 @@
+tool-eval-bench run --hardmode --seed 42 --temperature 1.0 --timeout 900 --parallel 1 --base-url http://127.0.0.1:18300 --model qwen3.8-flash-next --backend vllm --no-live --label vl033-default-s42 --json-file result.json   (tool-eval-bench 6271509698a3)

@@ -1,0 +1,21 @@
+vLLM 0.33 through blazux/qwen3.8-Flash-DGX, measured 2026-12-04/05 on one DGX Spark (GB10, 121.7 GiB unified).
+
+recipe        26370b82b603 (2026-11-29), image qwen38-flash-dgx:v0.33 (26.3 GB; tagged v0.33-prefix-safe,
+              which already carries the label dgx.prefix-boundaries=opt-in-v1)
+checkpoint    nvidia/Qwen3.8-Flash-Next-NVFP4 @ fc694b54fb01, prepared to the -fp8hybrid layout (71 GiB on disk)
+profiles      default:            MODE=hybrid YARN=1 CTX=500000 SEQS=16 KV fp8_e4m3 13 GiB MTP=3 (nvfp4 draft) BATCH_TOKENS=16384
+              prefix-cache-safe:  the same with YARN=0 CTX=262144 PREFIX_CACHE=1 SPLIT_PREFILL=1 DET_TOPK=1
+              both GPU_MEM=0.80
+served by     ./stack.sh start vllm (VLLM_PROFILE=default | prefix-cache-safe), one backend at a time
+start         ready after 251 s (default) / 226 s (prefix-cache-safe), checkpoint already prepared;
+              103-104 GiB in use, 16-17 GiB available afterwards
+
+files         bench-stream.jsonl              bench-stream.py, labels vl033-default / vl033-pcs
+              cold-prefill.jsonl              never-seen prompts of 100k / 430k characters
+              replay-constant-thinking.jsonl  bench-replay-stream.py CH=36000, THINK=1 / THINK=0, transcripts of
+                                              runs/tensorfold-2026-11-30/; the default think1 run is the repeat after
+                                              the delta.reasoning fix (the first one counted no thinking tokens)
+              prefix-probe-*.json             the recipe's scripts/probe-prefix-cache.py (first-token, and
+                                              continuations --tokens 10000 20000 --max-tokens 64): cold vs cache hit
+              ../accuracy-2026-12-05.jsonl    GSM8K 300 + HumanEval+ 164, thinking off, greedy
+              ../tooleval-2026-12-05/         tool-eval-bench seed 42, hard mode, temperature 1.0
