@@ -169,7 +169,7 @@ git -C vllm-dgx checkout -q 26370b82b603     # the commit measured here (an olde
 (cd vllm-dgx && HF_CACHE=$PWD/../models/hf-cache ./flash setup prefix-cache-safe)
                                              # builds the image (26 GB), downloads NVIDIA's
                                              # NVFP4 checkpoint and prepares its hybrid layout (71 GiB)
-./stack.sh start vllm                        # port 18300, ~4 min
+./stack.sh start vllm                        # port 18080, ~4 min
 ```
 
 `stack.sh` serves the recipe's `prefix-cache-safe` profile: its `default` profile's prefix cache
@@ -189,7 +189,7 @@ the same accuracy and slightly weaker tool calling (README, "Optional backend: T
 ./download-tensorfold.sh        # clones MiaAI-Lab's recipe into tensorfold/ at the measured commit,
                                 # builds its image (~25 min, 24.6 GB + the 24.3 GB base image)
                                 # and downloads NVIDIA's FP4 checkpoint (96 GiB) into models/hf-cache
-./stack.sh start tensorfold     # port 18400, ~1 min
+./stack.sh start tensorfold     # port 18080, ~1 min
 ```
 
 The checkpoint goes to `models/hf-cache/` rather than `~/.cache/huggingface/` because other
@@ -328,7 +328,7 @@ base URL works. Verified against the running llama.cpp fork: `GET /v1/models`,
 (it returns `tool_calls` with `finish_reason: "tool_calls"`).
 
 ```
-OPENAI_BASE_URL = http://127.0.0.1:18080/v1     # vLLM: 18300
+OPENAI_BASE_URL = http://127.0.0.1:18080/v1     # every backend serves on this one port
 OPENAI_API_KEY  = anything (not checked unless API_KEY was set)
 model           = qwen3.8-flash-next
 ```
@@ -389,9 +389,10 @@ another machine*.
 
 ### Pi (https://pi.dev) — ready-made config
 
-[`pi-models.json`](pi-models.json) in this directory defines three providers
-(`qwen38-llamacpp` on 18080, `qwen38-vllm` on 18300, `qwen38-tensorfold` on 18400; the last
-not yet exercised with Pi itself). Copy or merge it into
+[`pi-models.json`](pi-models.json) in this directory defines one provider
+(`qwen38-flash-next` on 18080 — the single port every backend serves on, so the same
+entry works whichever backend is running; vLLM and TensorFold not yet exercised with Pi
+itself). Copy or merge it into
 `~/.pi/agent/models.json`, then pick the model with `/model`:
 
 ```bash

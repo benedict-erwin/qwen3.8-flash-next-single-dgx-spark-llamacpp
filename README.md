@@ -284,7 +284,7 @@ during model load and the n-gram table read-ahead; those are harmless and indepe
 
 ```bash
 ./download-tensorfold.sh       # recipe at the measured commit, ~25 min image build, 96 GiB checkpoint
-./stack.sh start tensorfold    # port 18400, ~1 min; the same preflight as the other backends
+./stack.sh start tensorfold    # port 18080, ~1 min; the same preflight as the other backends
 ./stack.sh status
 ./stack.sh stop
 ```
@@ -298,7 +298,7 @@ of the recipe's `scripts/config.sh` passes through from the environment or `stac
 sent together with `tools` on a turn that needs the tool makes the model answer in JSON instead
 of calling it. With `API_KEY` set, TensorFold runs without a key and only on 127.0.0.1 (the
 recipe's start-up check sends none), so reach it from another machine through a tunnel such as
-`ssh -L 18400:127.0.0.1:18400`, not with `HOST=tailscale`. `TF_ARGS="..."` appends engine
+`ssh -L 18080:127.0.0.1:18080`, not with `HOST=tailscale`. `TF_ARGS="..."` appends engine
 arguments, for example `TF_ARGS="--prompt-cache-gib 8"` for a smaller prompt cache.
 
 ## Optional backend: vLLM
@@ -326,7 +326,7 @@ prefix cache answers a cache hit differently from a fresh prefill (all ten of th
 all ten at the same speed.
 
 ```bash
-./stack.sh start vllm          # port 18300, ~4 min once the checkpoint is prepared (SETUP.md, Path B)
+./stack.sh start vllm          # port 18080, ~4 min once the checkpoint is prepared (SETUP.md, Path B)
 ./stack.sh status
 ./stack.sh stop
 ```
@@ -381,7 +381,7 @@ works. Verified against the running server: `/v1/models`, `/v1/chat/completions`
 `/v1/completions`, SSE streaming and tool calling.
 
 ```
-base URL : http://127.0.0.1:18080/v1      # vLLM: 18300, TensorFold: 18400
+base URL : http://127.0.0.1:18080/v1      # every backend serves on this one port
 API key  : anything (not checked)
 model    : qwen3.8-flash-next
 ```
@@ -515,9 +515,9 @@ install Node first (nvm, apt, or your preference), then:
 npm install -g @earendil-works/pi-coding-agent   # provides the `pi` binary
 ```
 
-**2. Install the provider config.** It defines three providers, `qwen38-llamacpp`
-(port 18080), `qwen38-vllm` (port 18300) and `qwen38-tensorfold` (port 18400; not yet
-exercised with Pi itself):
+**2. Install the provider config.** It defines one provider, `qwen38-flash-next`,
+on port 18080 — the single port every backend serves on, so the same entry works
+whichever of the three is running (vLLM and TensorFold not yet exercised with Pi itself):
 
 ```bash
 mkdir -p ~/.pi/agent
