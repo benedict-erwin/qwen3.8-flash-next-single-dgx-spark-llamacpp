@@ -52,7 +52,7 @@ VL_NAME=qwen38-flash
 TF_PORT="${TF_PORT:-18400}"
 TF_NAME=qwen38-flash-next-tf   # the recipe's CONTAINER_NAME
 NEED_LC=95      # GiB available required (88 resident + margin)
-NEED_VL=118     # vLLM claims ~112 GiB
+NEED_VL_MARGIN=3  # GiB on top of the vLLM recipe's own boot check (MemTotal x GPU_MEM free), for its host side
 NEED_TF=107     # the recipe's own figure for a 262144-token window (its start.sh checks again)
 CAP_DEFAULT=2200  # MHz; the knee measured by agjs/gb10-clock-cap and tonyd2wild (see help)
 
@@ -166,10 +166,11 @@ Commands
   start [llamacpp|vllm|tensorfold]
                          Start one backend (default llamacpp). Runs a preflight first and
                          refuses when another backend is up, when Ollama holds a model, or
-                         when less than 95 GiB (llamacpp) / 118 GiB (vllm) / 107 GiB
-                         (tensorfold) is available.
+                         when less than 95 GiB (llamacpp) / 101 GiB (vllm: MemTotal x the
+                         profile's GPU_MEM + 3) / 107 GiB (tensorfold) is available.
                          Needs: the model files from download-parts.sh (+ download-mtp.sh),
-                         the fork from download-fork.sh; for vllm the vllm-dgx container;
+                         the fork from download-fork.sh; for vllm the vllm-dgx recipe after
+                         './flash setup prefix-cache-safe' (SETUP.md, Path B);
                          for tensorfold what download-tensorfold.sh sets up.
   stop                   Stop whichever backend is running and wait until memory is back.
   status                 Which backend is up and with which options, whether /metrics answers,
@@ -211,6 +212,15 @@ Environment (start llamacpp; all optional, defaults are the measured profile)
                          turns on bearer auth; stack.sh presents it in its own health checks.
   LLAMA_ARG_N_PARALLEL=1 One slot: a strict one-request queue (see README).
 
+Environment (start vllm; README, "Optional backend: vLLM")
+  VLLM_PROFILE=prefix-cache-safe
+                         A profile of vllm-dgx/profiles/ (./flash profiles). The recipe's own
+                         default answers cache hits differently from a fresh prefill.
+  GPU_MEM=0.80           Override the profile's share of memory (the preflight follows it).
+  VL_HF_CACHE=<dir>      Checkpoint cache, default models/hf-cache.
+  HOST, API_KEY          As for llama.cpp: the port is bound to HOST, and API_KEY becomes
+                         vLLM's key. The container is started with --restart no.
+
 Environment (start tensorfold; README, "Optional backend: TensorFold")
   TF_PORT=18400          Port (the recipe's own default is 8888).
   PARALLEL=1             Requests decoded at once. 1 leaves a 16 GiB prompt cache for long
@@ -219,6 +229,8 @@ Environment (start tensorfold; README, "Optional backend: TensorFold")
                          Model id in /v1/models, the same as llama.cpp's, so one client
                          config fits both backends.
   TF_HF_CACHE=<dir>      Where download-tensorfold.sh put the checkpoint (models/hf-cache).
+  TF_ARGS="..."          Extra engine arguments, appended to the recipe's (e.g.
+                         TF_ARGS="--prompt-cache-gib 8").
   Anything else the recipe's scripts/config.sh reads (CONTEXT, THINKING, VISION, KV_DTYPE,
   TF_FLASHNEXT_*, ...) passes through from the environment or stack.local.
   API_KEY is not applied to it: the recipe's start check sends no key. With API_KEY set,
@@ -292,11 +304,32 @@ start)
       echo "!! not ready in time; see runs/serve-current.log"; tail -12 runs/serve-current.log; exit 1
     fi ;;
   vllm)
+    [ -x vllm-dgx/flash ] || { echo "!! vllm-dgx/ is missing or predates the vLLM 0.33 recipe (SETUP.md, Path B)"; exit 2; }
+    # prefix-cache-safe: the recipe's default profile reuses cached prefixes whose replies differ from a
+    # fresh prefill (its issue #73); this one splits prefills at cache boundaries and matched in our probes.
+    VL_PROFILE="${VLLM_PROFILE:-prefix-cache-safe}"
+    VL_PFILE="vllm-dgx/profiles/$VL_PROFILE.env"
+    [ -f "$VL_PFILE" ] || { echo "!! no vLLM profile '$VL_PROFILE' (vllm-dgx/flash profiles)"; exit 2; }
+    # vLLM claims GPU_MEM of the whole pool (the profile's, else the recipe's 0.80: 97 GiB of 121.7)
+    VL_GM="${GPU_MEM:-$(sed -n 's/^GPU_MEM=//p' "$VL_PFILE" | tail -1)}"
+    NEED_VL=$(awk -v g="${VL_GM:-0.80}" -v m="$NEED_VL_MARGIN" '/^MemTotal/ {n = $2 / 1048576 * g + m; printf "%d", (n == int(n)) ? n : int(n) + 1}' /proc/meminfo)
     preflight "$NEED_VL" || exit 1
     [ -z "$CAP" ] || apply_clock_cap "$CAP" || exit 1
-    echo ">> starting vLLM NVFP4 (port $VL_PORT), ~14 min"
-    nohup vllm-dgx/scripts/serve.sh > runs/serve-current.log 2>&1 &
+    # The recipe's container would publish the port on every interface and restart unless stopped, so it
+    # could come back after a reboot next to another backend. stack.sh binds it to HOST like the other
+    # backends (the recipe's PORT takes ADDRESS:PORT) and adds, after the profile's own DOCKER_EXTRA:
+    # --restart no, and the API key (VLLM_API_KEY) when one is set.
+    VL_BIND="$HOST"; case "$VL_BIND" in *:*) VL_BIND="[$VL_BIND]" ;; esac
+    VL_DX="$(sed -n 's/^DOCKER_EXTRA=//p' "$VL_PFILE" | tail -1) --restart no${API_KEY:+ -e VLLM_API_KEY=$API_KEY}"
+    case "$HOST" in
+      127.0.0.1|localhost|::1) ;;
+      *) [ -n "${API_KEY:-}" ] || echo "!! no API_KEY: $HOST:$VL_PORT answers anyone who can reach that address" ;;
+    esac
+    echo ">> starting vLLM (profile $VL_PROFILE, $VL_BIND:$VL_PORT), ~5-15 min"
+    (cd vllm-dgx && HF_CACHE="${VL_HF_CACHE:-$PWD/../models/hf-cache}" PORT="$VL_BIND:$VL_PORT" NAME="$VL_NAME" \
+       DOCKER_EXTRA="$VL_DX" nohup ./flash serve "$VL_PROFILE") > runs/serve-current.log 2>&1 &
     if wait_ready "$VL_PORT" 1500; then
+      docker update --restart=no "$VL_NAME" >/dev/null 2>&1 || true
       echo ">> READY  http://$HOST:$VL_PORT/v1  (used $(used_gib) GiB, available $(avail) GiB)"
     else
       echo "!! not ready in time"; docker logs "$VL_NAME" 2>&1 | tail -15; exit 1
@@ -317,8 +350,10 @@ start)
     fi
     echo ">> starting TensorFold (port $TF_PORT), ~1 min${API_KEY:+ (without API_KEY, 127.0.0.1 only)}"
     # start.sh returns once the server answered a smoke test; the server keeps running in its container.
+    # TF_ARGS: extra tensorfold-native serve arguments, split on whitespace.
+    read -ra TFA <<< "${TF_ARGS:-}"
     if (cd tensorfold && HOST="$HOST" PORT="$TF_PORT" PARALLEL="${PARALLEL:-1}" \
-          SERVED_NAME="${SERVED_NAME:-qwen3.8-flash-next}" ./start.sh) > runs/serve-tensorfold.log 2>&1; then
+          SERVED_NAME="${SERVED_NAME:-qwen3.8-flash-next}" ./start.sh "${TFA[@]}") > runs/serve-tensorfold.log 2>&1; then
       echo ">> READY  http://$HOST:$TF_PORT/v1  (used $(used_gib) GiB, available $(avail) GiB)"
     else
       echo "!! TensorFold did not come up; see runs/serve-tensorfold.log"
@@ -360,7 +395,9 @@ status)
   else
     echo "llama.cpp : stopped"
   fi
-  if vl_up; then echo "vLLM      : running (port $VL_PORT)"; else echo "vLLM      : stopped"; fi
+  if vl_up; then
+    echo "vLLM      : running (port $VL_PORT, restart policy $(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$VL_NAME" 2>/dev/null))"
+  else echo "vLLM      : stopped"; fi
   if tf_up; then
     echo "TensorFold: running (port $TF_PORT)"
     # The served folder (a snapshot, or a view the recipe builds over one) and the window settings.
