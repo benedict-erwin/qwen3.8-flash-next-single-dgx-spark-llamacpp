@@ -229,8 +229,12 @@ Environment (start tensorfold; README, "Optional backend: TensorFold")
                          Model id in /v1/models, the same as llama.cpp's, so one client
                          config fits both backends.
   TF_HF_CACHE=<dir>      Where download-tensorfold.sh put the checkpoint (models/hf-cache).
-  TF_ARGS="..."          Extra engine arguments, appended to the recipe's (e.g.
-                         TF_ARGS="--prompt-cache-gib 8").
+  TF_PROMPT_CACHE_GIB=8  Prompt-cache budget passed as --prompt-cache-gib. Default 8 (the recipe would
+                         size it to 16 at PARALLEL=1); 16 ran the cache full and the kernel logged
+                         NV_ERR_NO_MEMORY under tight memory, 8 did not, same speed (OPTIMIZATION.md
+                         2026-12-05). Empty lets the recipe size it; your own --prompt-cache-gib in
+                         TF_ARGS wins over this.
+  TF_ARGS="..."          Extra engine arguments, appended to the recipe's (e.g. TF_ARGS="--kv-cache bf16").
   Anything else the recipe's scripts/config.sh reads (CONTEXT, THINKING, VISION, KV_DTYPE,
   TF_FLASHNEXT_*, ...) passes through from the environment or stack.local.
   API_KEY is not applied to it: the recipe's start check sends no key. With API_KEY set,
@@ -352,6 +356,12 @@ start)
     # start.sh returns once the server answered a smoke test; the server keeps running in its container.
     # TF_ARGS: extra tensorfold-native serve arguments, split on whitespace.
     read -ra TFA <<< "${TF_ARGS:-}"
+    # Prompt cache default 8 GiB (the recipe sizes it to 16 at PARALLEL=1). At 16 GiB it runs full with no
+    # spare and the driver logs NV_ERR_NO_MEMORY retrying 64 KiB sysmem pages while MemAvailable is tight;
+    # 8 GiB leaves headroom and measured identical speed and accuracy (OPTIMIZATION.md, 2026-12-05). Set
+    # TF_PROMPT_CACHE_GIB= (empty) to let the recipe size it, or pass your own --prompt-cache-gib in TF_ARGS.
+    TF_PCACHE="${TF_PROMPT_CACHE_GIB-8}"
+    case " ${TFA[*]} " in *" --prompt-cache-gib "*) ;; *) [ -n "$TF_PCACHE" ] && TFA=(--prompt-cache-gib "$TF_PCACHE" "${TFA[@]}") ;; esac
     if (cd tensorfold && HOST="$HOST" PORT="$TF_PORT" PARALLEL="${PARALLEL:-1}" \
           SERVED_NAME="${SERVED_NAME:-qwen3.8-flash-next}" ./start.sh "${TFA[@]}") > runs/serve-tensorfold.log 2>&1; then
       echo ">> READY  http://$HOST:$TF_PORT/v1  (used $(used_gib) GiB, available $(avail) GiB)"
