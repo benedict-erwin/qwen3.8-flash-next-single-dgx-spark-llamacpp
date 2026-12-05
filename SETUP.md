@@ -155,25 +155,34 @@ through `serve.sh` directly. `CMAKE_CUDA_ARCHITECTURES=native` matters: it compi
 sm_121 only instead of a multi-architecture fatbin, which is what makes the build 4
 minutes rather than 40.
 
-## Path B — vLLM NVFP4 (optional, ~150 GB)
+## Path B — vLLM 0.33 NVFP4 (optional, ~100 GB)
 
-1.44x faster on cold calls only; it loses on prefix-cache hits and takes 112 GiB,
-leaving ~8 GiB. Full comparison in `OPTIMIZATION.md`.
+The fastest cold prefill and cached-turn first token measured here, decode at llama.cpp's
+speed, 104 GiB in use (README, "Optional backend: vLLM"; `OPTIMIZATION.md`, 2026-12-05). It
+needs Docker with the NVIDIA runtime and your user in the `docker` group.
 
 ```bash
 git clone https://github.com/blazux/qwen3.8-Flash-DGX.git vllm-dgx
-cd vllm-dgx && docker build -t qwen38-flash-dgx . && cd ..     # base image ~23 GB
+git -C vllm-dgx checkout -q 26370b82b603     # the commit measured here (an older clone: fetch first)
 # an HF token is optional but avoids the anonymous rate limit:
 #   printf '%s' 'hf_xxx' > ~/.cache/huggingface/token && chmod 600 ~/.cache/huggingface/token
-vllm-dgx/scripts/download-weights.sh                           # 126 GB, ~3 h
-./stack.sh start vllm                                          # port 18300, ~14 min to load
+(cd vllm-dgx && HF_CACHE=$PWD/../models/hf-cache ./flash setup prefix-cache-safe)
+                                             # builds the image (26 GB), downloads NVIDIA's
+                                             # NVFP4 checkpoint and prepares its hybrid layout (71 GiB)
+./stack.sh start vllm                        # port 18300, ~4 min
 ```
+
+`stack.sh` serves the recipe's `prefix-cache-safe` profile: its `default` profile's prefix cache
+answers cache hits differently from a fresh prefill (the recipe's issue #73). The checkpoint goes
+to `models/hf-cache/` like TensorFold's (`VL_HF_CACHE=<dir>` moves it). Measured here: the image
+built with `docker build` and the checkpoint downloaded with the recipe's scripts, then tagged
+`qwen38-flash-dgx:v0.33-prefix-safe`, which is the tag `./flash setup prefix-cache-safe` builds.
 
 ## Path C — TensorFold (optional, ~145 GB)
 
 Faster than llama.cpp at decode and four to six times faster at prefill on this machine, with
 the same accuracy and slightly weaker tool calling (README, "Optional backend: TensorFold";
-`OPTIMIZATION.md`, 2026-11-30). It needs Docker with the NVIDIA runtime and your user in the
+`OPTIMIZATION.md`, 2026-11-30 and 2026-12-05). It needs Docker with the NVIDIA runtime and your user in the
 `docker` group.
 
 ```bash

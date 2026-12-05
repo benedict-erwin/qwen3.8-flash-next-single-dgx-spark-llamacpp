@@ -2172,8 +2172,10 @@ looks feasible [Inference]; it has not been written.
    from GSM8K to HumanEval+. No request failed and every run finished normally; none of the
    llama.cpp runs of those days, its three tool-eval runs included, logged one. The many short
    multi-turn requests of tool-eval-bench, which keep creating and dropping prompt states, look
-   like the main trigger [Inference], though not the only one. It is the recipe's open issue #33 (seen there with
-   `MemAvailable` above 30 GiB), which the recipe has not re-tested since v1.0.0. On this machine
+   like the main trigger [Inference], though not the only one. It is the recipe's issue #33 (seen there with
+   `MemAvailable` above 30 GiB; closed on 2026-10-25 with an opt-in mitigation for the 1.0.0 engine that
+   later patch series do not carry, and not re-tested since v1.0.0). Correction of 2026-12-05: this
+   text called it open, and vLLM logs the same message (see 2026-12-05). On this machine
    the same message preceded the 2026-09-01 stall when memory really ran out, so it is the main
    reason TensorFold is not the default. The recipe documents a driver-side mitigation
    (`NVreg_RegistryDwords="RmEnableLargePageSizeSysmemDefault=0"`, needs a reboot, −7% decode in
@@ -2209,3 +2211,141 @@ measured commit, builds its image, downloads the checkpoint) and `./stack.sh sta
 the default because the kernel message above is not understood yet, because tool calling is
 slightly weaker, and because the engine is a third-party tree that changes weekly and is
 maintained outside this repository.
+
+## 2026-12-05: vLLM 0.33 and TensorFold recipe `4238157` — re-measured; vLLM returns as an option with its prefix-cache-safe profile
+
+Two updates measured with the same harnesses as 2026-11-30, one backend at a time through
+`stack.sh`. llama.cpp numbers below are the 2026-11-30 ones (same harness and prompts), not a re-run.
+
+**vLLM.** [blazux/qwen3.8-Flash-DGX](https://github.com/blazux/qwen3.8-Flash-DGX) at `26370b8`
+(2026-11-29): vLLM 0.33, NVIDIA's `nvidia/Qwen3.8-Flash-Next-NVFP4` @ `fc694b54` in the recipe's
+hybrid layout (fp8 side layers), MTP 3 with an NVFP4 draft, fp8 KV in a 13 GiB pool,
+`GPU_MEM=0.80`. Two of its profiles: `default` (YaRN to a 500k window) and `prefix-cache-safe`
+(native 262,144 window, prefix caching with prefills split at cache boundaries, the workaround for
+the recipe's issue #73). Ready 251 s / 226 s after start with the checkpoint already prepared,
+103–104 GiB in use (`runs/vllm-2026-12-05/setup.txt`). The vLLM of the 2026-09 comparison at the
+top of this file was an older build of the same recipe.
+
+**TensorFold.** MiaAI-Lab's recipe at `4238157` (2026-11-30): the same v1.2.7 engine plus the
+recipe's patches 0001–0013 (0006–0013 are new decode and prefill work), otherwise the settings of
+2026-11-30 (`runs/tensorfold-2026-12-05/recipe.txt`).
+
+### Speed
+
+| Measurement | llama.cpp (11-30) | TensorFold `b956dba` (11-30) | TensorFold `4238157` | vLLM `default` | vLLM `prefix-cache-safe` |
+|---|---|---|---|---|---|
+| `bench-stream.py`, 6 distinct ~11k-token prompts, decode median | 38.67 tok/s | 55.21 | **60.72** | 41.75 | 42.75 |
+| same, first token (cold ~11k), median | 17.93 s | 4.63 s | 4.47 s | **3.78 s** | 3.92 s |
+| Agent conversation, 16 turns to ~160k, thinking on / off, decode over the conversation | 29.22 / 36.53 | 52.13 / 70.38 | **54.64 / 72.33** | 41.11 / 50.32 | 42.12 / 50.22 |
+| same, first token of a turn, median / worst (thinking on) | 28.6 / 44.8 s | 4.5 / 5.4 s | 4.6 / 5.6 s | 4.1 / 6.4 s | **4.0 / 5.2 s** |
+| Cold prefill, ~28k / ~113k never-seen tokens | 55.2 / 313.7 s | 11.7 / 49.1 s | 11.1 / 46.7 s | 10.9 / 39.9 s | **8.9 / 36.7 s** |
+
+Sources: `runs/tensorfold-2026-12-05/` and `runs/vllm-2026-12-05/` (`bench-stream.jsonl`,
+`replay-constant-thinking.jsonl`, `cold-prefill.jsonl`); the 11-30 columns as in that section.
+The cold prompts are rotations of one text per label, so the token counts differ slightly.
+
+- **TensorFold `4238157` is about 10% faster at decode** than `b956dba`, 3–5% on the
+  conversation and about 5% at cold prefill.
+- **vLLM decodes at llama.cpp's speed, not TensorFold's** (42–43 tok/s against 39 for llama.cpp and
+  61 for TensorFold), and it prefills fastest: 3.1k tokens/s cold at 113k tokens, about 8.5 times
+  llama.cpp. Its first token on a cached conversation is as quick as TensorFold's.
+- The two vLLM profiles decode within 3% of each other; `prefix-cache-safe` prefilled the cold
+  prompts 8–18% faster (one run each).
+
+### Accuracy and tool calling
+
+| | TensorFold `4238157` | vLLM `default` | vLLM `prefix-cache-safe` |
+|---|---|---|---|
+| GSM8K 300 | not re-run | 97.67% | 96.67% |
+| HumanEval+ base / plus | 96.95% / 94.51% | 96.95% / 95.73% | 96.95% / 94.51% |
+| tool-eval-bench, seed 42: score / points of 208 | 87 / 180 | 90 / 187 | **92 / 191** |
+
+`runs/accuracy-2026-12-05.jsonl`, `runs/tooleval-2026-12-05/<backend>-s42/`. For reference,
+seed 42 gave llama.cpp 91 / 189 and TensorFold `b956dba` 87 / 180 on 2026-11-30.
+
+- TensorFold `4238157` wrote the same 164 HumanEval+ solutions as `b956dba`
+  (`runs/tensorfold-2026-12-05/humaneval-identical.txt`), and its seed-42 tool-eval run used the
+  same 831,522 tokens and scored the same as on 11-30: the new patches did not change the output.
+- vLLM's tool-eval is one seed per profile, so a 2-point difference between its profiles, or to
+  llama.cpp, is within the 8-point spread one backend showed across seeds on 11-30.
+
+### vLLM's prefix cache: the default profile is not exact
+
+The recipe's `scripts/probe-prefix-cache.py` sends each prompt cold, then as a cache hit, a repeat
+and a fresh variant, and compares the replies token by token with logprobs
+(`runs/vllm-2026-12-05/prefix-probe-*.json`; 7 first-token cases at 4k–20k tokens and 3
+64-token continuations):
+
+| | `default` | `prefix-cache-safe` |
+|---|---|---|
+| cases where the cache hit matched the cold reply | 0 of 10 (logprobs differ in all; text or tokens differ in 2) | **10 of 10** |
+| first token on a hit, 10k / 20k-token prompt | 0.19 / 0.17 s | 0.09 / 0.14 s |
+
+`default` reuses cached prefixes but answers differently than a fresh prefill would (issue #73);
+`prefix-cache-safe` is exact at the same speed. `stack.sh` therefore starts `prefix-cache-safe`
+unless `VLLM_PROFILE` says otherwise.
+
+### `NV_ERR_NO_MEMORY` messages: not TensorFold's alone
+
+The kernel message of the 2026-11-30 caveats appeared under vLLM too: three times in about two
+hours on the `default` profile (05:30, as its accuracy run moved from GSM8K to HumanEval+, the same
+moment as one of TensorFold's on 12-01; 07:49 during a start; 07:56 during the prefix probe), none
+in the 1 h 50 min of `prefix-cache-safe`. TensorFold `4238157` logged them as before: three during a
+seed-42 tool-eval run (a Docker build and a large download ran beside it), two during the
+thinking-on conversation, one at a start. No request failed
+in any of these runs.
+
+The recipe's README now explains the message (section "Kernel `NV_ERR_NO_MEMORY` messages under
+load", issue #33, closed on 2026-10-25): it comes from allocations that try 64 KiB system-memory
+pages, which must be physically contiguous, and NVIDIA's driver retries eligible allocations with
+4 KiB pages. On TensorFold the allocations are the ones that grow a kept prompt state, which fits
+the timing seen here: each message fell on the second a prompt state was saved. llama.cpp
+allocates its whole cache at start, which would explain why it never logs one [Inference]. The
+1.0.0 recipe's opt-in mitigation for it is not in the v1.1.4+ patch series; the driver-side option
+(`NVreg_RegistryDwords="RmEnableLargePageSizeSysmemDefault=0"`, reboot, −7% decode in the recipe's
+test) was not tried here. The message seen before the 2026-09-01 stall, when memory really ran
+out, is the same text, so the message alone does not tell the two cases apart.
+
+### The prompt-cache budget, not a patch, is the lever
+
+The messages fall when the kept-state store sits at its budget with no spare and evicts and
+reallocates a buffer every request, while `MemAvailable` is tight enough that the driver has to
+retry the allocation. The recipe sizes the prompt cache to 16 GiB at `PARALLEL=1`, which on this
+machine leaves 14–17 GiB `MemAvailable`. Halving the cache to 8 GiB leaves 22–25 GiB. Three runs of
+the same TensorFold `4238157` build, one request at a time, HumanEval+ then two seed-42 tool-eval
+runs then the 16-turn replay:
+
+| Prompt cache | `MemAvailable` | Kernel messages while serving (HE+, tool-eval ×2, replay) | HE+ / tool-eval / replay decode |
+|---|---|---|---|
+| 16 GiB (recipe default) | 14–17 GiB | tool-eval and replay both logged some (e.g. replay +2) | 164/164, 87, 53–55 tok/s |
+| 8 GiB | 22–25 GiB | **none** | 164/164, 87, 54.5 tok/s |
+| 8 GiB, with the kept-state pool patch below | 22–25 GiB | none | identical |
+
+At 8 GiB the serving-time messages went to zero with or without the patch, at the same speed,
+accuracy and cache-hit behaviour on the replay (`runs/` not kept for these; logs in
+`.agent/tensorfold/patch-0014/`). What is left at 8 GiB is a handful of transient messages in the
+first ~90 s — model load and the 26.8 GiB n-gram read-ahead — which no prompt-cache change touches
+and which harm nothing. `stack.sh` now passes `--prompt-cache-gib 8` by default
+(`TF_PROMPT_CACHE_GIB`).
+
+**A kept-state buffer pool was built and dropped.** Patch `0014` gave the CUDA snapshot path a
+four-slot buffer pool (reuse a dropped state's allocation instead of freeing it), modelled on the
+Metal engine's; a second approach, `0015`, routed new kept-state buffers through base-page system
+memory registered with CUDA (the maintainers' own issue-#33 fix, `cuMemHostRegister` of 4 KiB
+pages, ported to v1.2.7). Both are sound and `0014` measured a 25–35% buffer reuse, but the control
+above shows the budget alone already zeros the serving messages, so neither is shipped; the notes
+and the `0014` diff are kept under `.agent/tensorfold/` only. The remaining replay messages at
+16 GiB came from prompt-pass cache growth, not kept-state saves, so a snapshot-only patch would not
+have removed them anyway — only the budget did.
+
+### Decision
+
+- **vLLM comes back as an option**, through the 0.33 recipe and its `prefix-cache-safe` profile:
+  `./stack.sh start vllm` (SETUP.md, Path B). It is the fastest at cold prefill and the
+  first token on a cached turn, scored highest on the one tool-eval seed, and logged no kernel
+  message, but it decodes no faster than llama.cpp and leaves 16 GiB of memory, against 24–28 GiB
+  for llama.cpp. llama.cpp stays the default.
+- **TensorFold's pinned recipe moves to `4238157`** (`download-tensorfold.sh`): faster, with
+  identical output on the checks above.
+- **TensorFold's prompt cache defaults to 8 GiB** (`TF_PROMPT_CACHE_GIB`): it zeros the serving-time
+  `NV_ERR_NO_MEMORY` messages at no measured cost, which the two buffer-pool patches did not beat.
