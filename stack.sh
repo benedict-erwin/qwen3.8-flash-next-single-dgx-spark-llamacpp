@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Start/stop either inference stack for Qwen3.8-Flash-Next, one at a time.
 #
-#   ./stack.sh start llamacpp   # fork Unsloth + MTP, port 18080  (recommended)
+#   ./stack.sh start llamacpp   # fork Unsloth + MTP  (recommended)
 #   VISION=0 ./stack.sh start llamacpp   # text-only; by default images work once ./download-mmproj.sh ran
-#   ./stack.sh start vllm       # vLLM NVFP4 container, port 18300
-#   ./stack.sh start tensorfold # TensorFold NVFP4 container (MiaAI-Lab recipe), port 18400
+#   ./stack.sh start vllm       # vLLM NVFP4 container
+#   ./stack.sh start tensorfold # TensorFold NVFP4 container (MiaAI-Lab recipe)
+#   Every backend serves on PORT (default 18080); they never run together, so one client address fits all.
 #   ./stack.sh start llamacpp --clock-cap   # same, with the GPU clock capped at 2200 MHz (sudo)
 #   ./stack.sh start llamacpp --model=NAME  # serve the GGUF named by MODEL_NAME=<path> in stack.local
 #   ./stack.sh stop
@@ -46,10 +47,14 @@ export API_KEY
 # Health checks must present the key too, or they 401 and we wait out the timeout
 # on a server that is actually up.
 AUTH=(); [ -n "$API_KEY" ] && AUTH=(-H "Authorization: Bearer $API_KEY")
-LC_PORT=18080
-VL_PORT=18300
+# One port for whichever backend is up: they never run together here, so every
+# backend binds the same PORT and a client needs only one address. Each backend
+# still takes its own override (LC_PORT / VL_PORT / TF_PORT) for the rare case.
+PORT="${PORT:-18080}"
+LC_PORT="${LC_PORT:-$PORT}"
+VL_PORT="${VL_PORT:-$PORT}"
 VL_NAME=qwen38-flash
-TF_PORT="${TF_PORT:-18400}"
+TF_PORT="${TF_PORT:-$PORT}"
 TF_NAME=qwen38-flash-next-tf   # the recipe's CONTAINER_NAME
 NEED_LC=95      # GiB available required (88 resident + margin)
 NEED_VL_MARGIN=3  # GiB on top of the vLLM recipe's own boot check (MemTotal x GPU_MEM free), for its host side
@@ -192,6 +197,11 @@ Flags
                          and missing files are refused before anything starts.
   -h, --help             Same as 'help'.
 
+Environment (all backends)
+  PORT=18080             The port every backend serves on (they never run together, so one
+                         client address fits all). LC_PORT / VL_PORT / TF_PORT override it
+                         for a single backend.
+
 Environment (start llamacpp; all optional, defaults are the measured profile)
   VISION=0               Text-only. Default: the vision projector loads whenever
                          models/mmproj/mmproj-BF16.gguf exists (./download-mmproj.sh).
@@ -222,7 +232,7 @@ Environment (start vllm; README, "Optional backend: vLLM")
                          vLLM's key. The container is started with --restart no.
 
 Environment (start tensorfold; README, "Optional backend: TensorFold")
-  TF_PORT=18400          Port (the recipe's own default is 8888).
+  TF_PORT=<PORT>         Override the shared PORT for TensorFold only (the recipe's own default is 8888).
   PARALLEL=1             Requests decoded at once. 1 leaves a 16 GiB prompt cache for long
                          multi-turn sessions; the recipe's default 5 leaves 3-5 GiB.
   SERVED_NAME=qwen3.8-flash-next
@@ -301,7 +311,7 @@ start)
     SPEC=(--mtp --nmax "${NMAX:-3}" --pmin "${PMIN:-0.50}"); [ "${MTP:-1}" = 0 ] && SPEC=()
     # NGRAM=1 adds the n-gram lookup drafter next to the MTP head (text copied from the context).
     [ "${NGRAM:-0}" = 1 ] && SPEC+=(--ngram-mod)
-    UBATCH="${UBATCH:-256}" BUILD=fork nohup ./serve.sh "${SPEC[@]}" "${VIS[@]}" > runs/serve-current.log 2>&1 &
+    UBATCH="${UBATCH:-256}" BUILD=fork PORT="$LC_PORT" nohup ./serve.sh "${SPEC[@]}" "${VIS[@]}" > runs/serve-current.log 2>&1 &
     if wait_ready "$LC_PORT" 300; then
       echo ">> READY  http://$HOST:$LC_PORT/v1  (used $(used_gib) GiB, available $(avail) GiB)"
     else

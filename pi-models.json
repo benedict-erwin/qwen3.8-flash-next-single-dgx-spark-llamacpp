@@ -1,66 +1,13 @@
 {
   "providers": {
-    "qwen38-llamacpp": {
+    "qwen38-flash-next": {
       "baseUrl": "http://YOUR-HOST.YOUR-TAILNET.ts.net:18080/v1",
       "api": "openai-completions",
       "apiKey": "$QWEN38_API_KEY",
       "models": [
         {
           "id": "qwen3.8-flash-next",
-          "name": "Qwen3.8-Flash-Next (llama.cpp fork + MTP, GB10)",
-          "reasoning": true,
-          "input": [
-            "text",
-            "image"
-          ],
-          "contextWindow": 131072,
-          "maxTokens": 32768,
-          "cost": {
-            "input": 0,
-            "output": 0,
-            "cacheRead": 0,
-            "cacheWrite": 0
-          },
-          "compat": {
-            "thinkingFormat": "deepseek"
-          }
-        }
-      ]
-    },
-    "qwen38-vllm": {
-      "baseUrl": "http://YOUR-HOST.YOUR-TAILNET.ts.net:18300/v1",
-      "api": "openai-completions",
-      "apiKey": "$QWEN38_API_KEY",
-      "models": [
-        {
-          "id": "qwen3.8-flash-next",
-          "name": "Qwen3.8-Flash-Next (vLLM NVFP4, GB10)",
-          "reasoning": true,
-          "input": [
-            "text"
-          ],
-          "contextWindow": 131072,
-          "maxTokens": 32768,
-          "cost": {
-            "input": 0,
-            "output": 0,
-            "cacheRead": 0,
-            "cacheWrite": 0
-          },
-          "compat": {
-            "thinkingFormat": "deepseek"
-          }
-        }
-      ]
-    },
-    "qwen38-tensorfold": {
-      "baseUrl": "http://YOUR-HOST.YOUR-TAILNET.ts.net:18400/v1",
-      "api": "openai-completions",
-      "apiKey": "$QWEN38_API_KEY",
-      "models": [
-        {
-          "id": "qwen3.8-flash-next",
-          "name": "Qwen3.8-Flash-Next (TensorFold NVFP4, GB10)",
+          "name": "Qwen3.8-Flash-Next (GB10)",
           "reasoning": true,
           "input": [
             "text",
